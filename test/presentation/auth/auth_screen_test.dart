@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
+import 'package:stokflow/presentation/catalog/home_screen.dart';
 
 import '../../support/pump_app.dart';
 
@@ -83,7 +84,8 @@ void main() {
       await _submit(tester);
 
       expect(h.backend.session, kDemoSession);
-      expect(find.textContaining('Layar 02'), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('home-search')), findsOneWidget);
       expect(find.byKey(const Key('auth-submit')), findsNothing);
     });
 
@@ -172,7 +174,8 @@ void main() {
 
       expect(h.backend.session?.businessCode, 'WRG77');
       expect(h.backend.session?.businessName, 'Warung Sari');
-      expect(find.textContaining('Layar 02'), findsOneWidget);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byKey(const Key('home-search')), findsOneWidget);
     });
 
     testWidgets('pindah tab membersihkan kesalahan sebelumnya', (tester) async {

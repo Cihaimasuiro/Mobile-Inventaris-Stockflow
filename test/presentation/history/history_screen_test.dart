@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/presentation/history/transaction_tile.dart';
+import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 
 import '../../support/pump_app.dart';
 
@@ -115,12 +116,13 @@ void main() {
     expect(find.byKey(const Key('detail-number')), findsOneWidget);
   });
 
-  testWidgets('tombol Scan di navigasi bawah membuka layar scanner (milik B)', (tester) async {
+  testWidgets('tombol Scan di navigasi bawah membuka layar scanner', (tester) async {
     await pumpApp(tester);
 
     await tester.tap(find.byKey(const Key('nav-scan')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Layar 04'), findsOneWidget);
+    expect(find.byType(ScannerScreen), findsOneWidget);
+    expect(find.text('Scan Barcode'), findsOneWidget);
   });
 }

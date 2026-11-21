@@ -3,14 +3,18 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
+import 'package:stokflow/presentation/catalog/add_product_screen.dart';
+import 'package:stokflow/presentation/catalog/home_screen.dart';
+import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/history/history_screen.dart';
 import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
+import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
-import 'package:stokflow/presentation/shared/placeholder_screen.dart';
+import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
-/// Semua route aplikasi. Layar milik B dipasang sebagai placeholder: B cukup mengganti
-/// `builder` di [routerProvider] dengan layar aslinya, path tidak berubah.
+/// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 07).
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String login = '/login';
@@ -54,12 +58,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, _, shell) => AppShell(navigationShell: shell),
         branches: [
           StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: AppRoutes.home,
-                builder: (_, _) => const PlaceholderScreen(title: 'Beranda & Katalog', screenNumber: '02', owner: 'B'),
-              ),
-            ],
+            routes: [GoRoute(path: AppRoutes.home, builder: (_, _) => const HomeScreen())],
           ),
           StatefulShellBranch(
             routes: [GoRoute(path: AppRoutes.history, builder: (_, _) => const HistoryScreen())],
@@ -74,22 +73,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.scan,
         parentNavigatorKey: rootKey,
-        builder: (_, _) => const PlaceholderScreen(title: 'Scanner Kamera', screenNumber: '04', owner: 'B'),
+        builder: (_, state) => ScannerScreen(pickOnly: state.uri.queryParameters['mode'] == 'pick'),
       ),
       GoRoute(
         path: AppRoutes.newProduct,
         parentNavigatorKey: rootKey,
-        builder: (_, _) => const PlaceholderScreen(title: 'Tambah Produk', screenNumber: '03', owner: 'B'),
+        builder: (_, state) => AddProductScreen(initialBarcode: state.uri.queryParameters['barcode']),
       ),
       GoRoute(
         path: '/products/:id',
         parentNavigatorKey: rootKey,
-        builder: (_, _) => const PlaceholderScreen(title: 'Detail & Edit Produk', screenNumber: '07', owner: 'B'),
+        builder: (_, state) => ProductDetailScreen(productId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: AppRoutes.newTransaction,
         parentNavigatorKey: rootKey,
-        builder: (_, _) => const PlaceholderScreen(title: 'Catat Transaksi', screenNumber: '05', owner: 'B'),
+        builder: (_, state) => TransactionCartScreen(
+          initialType: state.uri.queryParameters['type'] == 'STOCK_IN'
+              ? TransactionType.stockIn
+              : TransactionType.stockOut,
+          initialProductId: state.uri.queryParameters['productId'],
+        ),
       ),
     ],
   );
