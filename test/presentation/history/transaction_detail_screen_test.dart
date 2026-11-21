@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/router/app_router.dart';
+import 'package:stokflow/presentation/shared/product_monogram.dart';
 
 import '../../support/pump_app.dart';
 
@@ -24,10 +25,13 @@ void main() {
     expect(find.textContaining('ID: ${t.id}'), findsOneWidget);
 
     expect(find.text('Rincian Barang (2 Item)'), findsOneWidget);
+    expect(find.byType(ProductMonogram), findsNWidgets(2));
+    expect(find.text('KOPI'), findsOneWidget);
+    expect(find.text('GULA'), findsOneWidget);
     expect(find.text('Kopi Susu Gula Aren 250ml'), findsOneWidget);
-    expect(find.text('Modal: Rp8.500/pcs'), findsOneWidget);
+    expect(find.text('Modal: Rp 8.500/pcs'), findsOneWidget);
     expect(find.text('Gula Pasir 1kg'), findsOneWidget);
-    expect(find.text('Modal: Rp15.000/kg'), findsOneWidget);
+    expect(find.text('Modal: Rp 15.000/kg'), findsOneWidget);
     expect(find.text('-3 pcs'), findsOneWidget);
     expect(find.text('-2 kg'), findsOneWidget);
 
@@ -60,7 +64,9 @@ void main() {
     expect(find.text('Ditolak server: Stok di server tidak mencukupi.'), findsOneWidget);
     expect(find.text('FAILED'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('detail-retry')));
+    final retryBtn = find.byKey(const Key('detail-retry'));
+    await tester.ensureVisible(retryBtn);
+    await tester.tap(retryBtn);
     // Layar detail tidak punya animasi, jadi pumpAndSettle tidak menunggu timer sync fake (300 ms).
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
@@ -87,5 +93,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('detail-not-found')), findsOneWidget);
+  });
+
+  testWidgets('tidak overflow pada ukuran sempit 320x568', (tester) async {
+    final h = await pumpApp(tester);
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    h.router.go(AppRoutes.transaction(h.backend.transactions[2].id));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 }

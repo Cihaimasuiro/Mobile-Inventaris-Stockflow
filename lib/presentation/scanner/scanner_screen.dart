@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,15 +12,20 @@ import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/domain/validation/product_input_validator.dart';
+import 'package:stokflow/presentation/shared/back_navigation.dart';
 
 /// Builder opsional untuk mengganti preview kamera asli (berguna untuk widget test tanpa hardware kamera).
 typedef ScannerViewBuilder = Widget Function(BuildContext context, void Function(String code) onDetectCode);
 
+/// Provider DI opsional untuk menyuntikkan tampilan scanner palsu pada pengujian tanpa hardware kamera.
+final scannerViewBuilderProvider = Provider<ScannerViewBuilder?>((ref) => null);
+
 /// Layar 04: Scanner Kamera (FR-06, FR-11, Section 20).
 ///
 /// Jika [pickOnly] bernilai `true`, layar langsung `pop(code)` saat barcode terdeteksi
-/// (dipakai oleh form tambah/edit produk). Jika `false`, layar mencari produk aktif di
-/// database lokal dan menampilkan kartu hasil di bagian bawah.
+/// (dipakai oleh form tambah/edit produk dan keranjang transaksi). Jika `false`, layar mencari
+/// produk aktif di database lokal dan menampilkan kartu hasil di bagian bawah.
 class ScannerScreen extends ConsumerStatefulWidget {
   const ScannerScreen({this.pickOnly = false, this.scannerBuilder, super.key});
 
@@ -36,9 +42,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
   bool _hasCameraError = false;
   _ScanResult? _result;
 
-  bool get _isWidgetTest => WidgetsBinding.instance.runtimeType.toString().contains('TestWidgetsFlutterBinding');
-
-  bool get _usesHardwareCamera => widget.scannerBuilder == null && !_isWidgetTest;
+  bool get _usesHardwareCamera => widget.scannerBuilder == null && ref.read(scannerViewBuilderProvider) == null;
 
   @override
   void initState() {
@@ -48,23 +52,33 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
       final controller = MobileScannerController(autoStart: false);
       controller.addListener(_onControllerChanged);
       _controller = controller;
-      unawaited(_startCamera());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _result == null) {
+          unawaited(_startCamera());
+        }
+      });
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final controller = _controller;
-    if (controller == null || !controller.value.hasCameraPermission) return;
+    if (controller == null) return;
 
     switch (state) {
       case AppLifecycleState.resumed:
-        unawaited(_startCamera());
+        // Selalu coba nyalakan ulang kamera saat kembali ke aplikasi (termasuk setelah
+        // pengguna mengaktifkan izin kamera di Pengaturan) selama kartu hasil tidak terbuka.
+        if (_result == null && !_isProcessing) {
+          unawaited(_startCamera());
+        }
       case AppLifecycleState.inactive:
-        unawaited(_stopCamera());
+      case AppLifecycleState.paused:
+        if (controller.value.isRunning) {
+          unawaited(_stopCamera());
+        }
       case AppLifecycleState.detached:
       case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
         break;
     }
   }
@@ -75,7 +89,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
     if (controller != null) {
       WidgetsBinding.instance.removeObserver(this);
       controller.removeListener(_onControllerChanged);
-      unawaited(controller.dispose());
+      unawaited(_disposeController(controller));
     }
     super.dispose();
   }
@@ -87,15 +101,44 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
     }
   }
 
+  Future<void> _disposeController(MobileScannerController controller) async {
+    try {
+      await controller.dispose();
+    } on Object {
+      // Abaikan error platform saat melepas kamera (mis. environment tanpa hardware).
+    }
+  }
+
   Future<void> _startCamera() async {
     final controller = _controller;
     if (controller == null) return;
+    if (controller.value.isRunning || controller.value.isStarting) return;
     try {
       await controller.start();
+      if (!mounted) return;
+      final hasError = controller.value.error != null;
+      if (hasError != _hasCameraError) {
+        setState(() => _hasCameraError = hasError);
+      }
+    } on MobileScannerException catch (error) {
+      if (error.errorCode == MobileScannerErrorCode.controllerInitializing) return;
+      if (mounted && !_hasCameraError) {
+        setState(() => _hasCameraError = true);
+      }
     } on Object {
       if (mounted && !_hasCameraError) {
         setState(() => _hasCameraError = true);
       }
+    }
+  }
+
+  Future<void> _pauseCamera() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isRunning) return;
+    try {
+      await controller.pause();
+    } on Object {
+      await _stopCamera();
     }
   }
 
@@ -109,19 +152,22 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
     }
   }
 
-  void _onBack() {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go(AppRoutes.home);
+  void _retryCamera() {
+    if (_hasCameraError && mounted) {
+      setState(() => _hasCameraError = false);
     }
+    unawaited(_startCamera());
   }
 
   Future<void> _toggleFlash() async {
     final controller = _controller;
     if (controller == null) return;
     final state = controller.value;
-    if (!state.isInitialized || !state.isRunning || state.torchState == TorchState.unavailable) {
+    if (_hasCameraError ||
+        state.error != null ||
+        !state.isInitialized ||
+        !state.isRunning ||
+        state.torchState == TorchState.unavailable) {
       return;
     }
     try {
@@ -147,8 +193,11 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
     if (_isProcessing) return;
     if (!force && _result != null) return;
 
+    unawaited(HapticFeedback.mediumImpact());
+
     if (widget.pickOnly) {
       _isProcessing = true;
+      unawaited(_pauseCamera());
       if (mounted) {
         context.pop(code);
       }
@@ -159,6 +208,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
       _isProcessing = true;
       if (force) _result = null;
     });
+    unawaited(_pauseCamera());
 
     try {
       final product = await ref.read(productRepositoryProvider).findByBarcode(code);
@@ -170,7 +220,12 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
     } on Object catch (error) {
       if (!mounted) return;
       setState(() => _isProcessing = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(messageOf(error))));
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(error)), behavior: SnackBarBehavior.floating));
+      if (_result == null) {
+        unawaited(_startCamera());
+      }
     }
   }
 
@@ -179,16 +234,19 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
       _result = null;
       _isProcessing = false;
     });
+    unawaited(_startCamera());
   }
 
   Future<void> _openManualInputDialog() async {
-    final code = await showDialog<String>(context: context, builder: (_) => const _ManualBarcodeDialog());
+    final code = await showDialog<String>(
+      context: context,
+      builder: (_) => _ManualBarcodeDialog(pickOnly: widget.pickOnly),
+    );
     if (!mounted || code == null) return;
     await _handleDetectedCode(code, force: true);
   }
 
-  Widget _buildCameraLayer() {
-    final customBuilder = widget.scannerBuilder;
+  Widget _buildCameraLayer(ScannerViewBuilder? customBuilder) {
     if (customBuilder != null) {
       return customBuilder(context, (code) => unawaited(_handleDetectedCode(code)));
     }
@@ -202,30 +260,36 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
       controller: controller,
       onDetect: _onCameraDetect,
       placeholderBuilder: (_) => const ColoredBox(color: AppColors.ink),
-      errorBuilder: (_, _) => _CameraErrorView(onManualInput: _openManualInputDialog),
+      errorBuilder: (_, _) => const ColoredBox(color: AppColors.ink),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final customBuilder = widget.scannerBuilder ?? ref.watch(scannerViewBuilderProvider);
     final result = _result;
-    final showCameraError = _hasCameraError && widget.scannerBuilder == null;
+    final showCameraError = customBuilder == null && (_hasCameraError || _controller?.value.error != null);
 
     return Scaffold(
       backgroundColor: AppColors.ink,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Positioned.fill(child: _buildCameraLayer()),
-          if (showCameraError && _controller?.value.error == null)
-            Positioned.fill(child: _CameraErrorView(onManualInput: _openManualInputDialog)),
+          Positioned.fill(child: _buildCameraLayer(customBuilder)),
           SafeArea(
             child: Column(
               children: [
-                _TopOverlayBar(controller: _controller, onBack: _onBack, onToggleFlash: _toggleFlash),
+                _TopOverlayBar(
+                  controller: _controller,
+                  hasCameraError: showCameraError,
+                  onBack: () => popOrGo(context, AppRoutes.home),
+                  onToggleFlash: _toggleFlash,
+                ),
                 Expanded(
                   child: showCameraError
-                      ? const SizedBox.shrink()
+                      ? (result != null
+                            ? const SizedBox.shrink()
+                            : _CameraErrorView(onManualInput: _openManualInputDialog, onRetry: _retryCamera))
                       : _ViewfinderOverlay(compact: result != null, onManualInput: _openManualInputDialog),
                 ),
                 if (result != null)
@@ -255,36 +319,50 @@ class _ScanResult {
 }
 
 class _TopOverlayBar extends StatelessWidget {
-  const _TopOverlayBar({required this.controller, required this.onBack, required this.onToggleFlash});
+  const _TopOverlayBar({
+    required this.controller,
+    required this.hasCameraError,
+    required this.onBack,
+    required this.onToggleFlash,
+  });
 
   final MobileScannerController? controller;
+  final bool hasCameraError;
   final VoidCallback onBack;
   final VoidCallback onToggleFlash;
 
-  Widget _buildFlashButton(bool torchOn) {
-    return Material(
-      color: torchOn ? AppColors.pending.withValues(alpha: 0.25) : AppColors.white.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(22),
-      child: InkWell(
+  Widget _buildFlashButton({required bool torchOn, required bool enabled}) {
+    final activeBg = torchOn ? AppColors.pending.withValues(alpha: 0.25) : AppColors.white.withValues(alpha: 0.14);
+    final disabledBg = AppColors.white.withValues(alpha: 0.06);
+    final disabledFg = AppColors.subtle.withValues(alpha: 0.5);
+
+    return Semantics(
+      toggled: torchOn,
+      label: enabled ? (torchOn ? 'Matikan flash' : 'Nyalakan flash') : 'Flash tidak tersedia',
+      child: TextButton(
         key: const Key('scanner-flash'),
-        borderRadius: BorderRadius.circular(22),
-        onTap: onToggleFlash,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(torchOn ? Icons.flash_on : Icons.flash_off, size: 16, color: AppColors.pending),
-                const SizedBox(width: 4),
-                const Text(
-                  'Flash',
-                  style: TextStyle(color: AppColors.pending, fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          backgroundColor: activeBg,
+          disabledBackgroundColor: disabledBg,
+          foregroundColor: AppColors.pending,
+          disabledForegroundColor: disabledFg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: torchOn && enabled ? BorderSide(color: AppColors.pending.withValues(alpha: 0.55)) : BorderSide.none,
+          ),
+        ),
+        onPressed: enabled ? onToggleFlash : null,
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(torchOn ? Icons.flash_on : Icons.flash_off, size: 16),
+              const SizedBox(width: 4),
+              const Text('Flash', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            ],
           ),
         ),
       ),
@@ -298,34 +376,48 @@ class _TopOverlayBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
-          Material(
-            color: AppColors.white.withValues(alpha: 0.14),
-            shape: const CircleBorder(),
-            child: InkWell(
-              key: const Key('scanner-back'),
-              customBorder: const CircleBorder(),
-              onTap: onBack,
-              child: const SizedBox(
-                width: kMinTouchTarget,
-                height: kMinTouchTarget,
-                child: Icon(Icons.arrow_back, color: AppColors.white, size: 20),
+          IconButton(
+            key: const Key('scanner-back'),
+            tooltip: 'Kembali',
+            onPressed: onBack,
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.white.withValues(alpha: 0.14),
+              foregroundColor: AppColors.white,
+              minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+              fixedSize: const Size(kMinTouchTarget, kMinTouchTarget),
+            ),
+            icon: const Icon(Icons.arrow_back, size: 20),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: const Text(
+                'Scan Barcode',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.white, fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
           ),
-          const Expanded(
-            child: Text(
-              'Scan Barcode',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.white, fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-          ),
+          const SizedBox(width: 8),
           if (currentController != null)
             ValueListenableBuilder<MobileScannerState>(
               valueListenable: currentController,
-              builder: (_, state, _) => _buildFlashButton(state.torchState == TorchState.on),
+              builder: (_, state, _) {
+                final torchOn = state.torchState == TorchState.on;
+                final enabled =
+                    !hasCameraError &&
+                    state.error == null &&
+                    state.isInitialized &&
+                    state.isRunning &&
+                    state.torchState != TorchState.unavailable;
+                return _buildFlashButton(torchOn: torchOn, enabled: enabled);
+              },
             )
           else
-            _buildFlashButton(false),
+            _buildFlashButton(torchOn: false, enabled: false),
         ],
       ),
     );
@@ -355,15 +447,17 @@ class _ViewfinderOverlay extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IgnorePointer(
-                  child: SizedBox(
-                    width: frameWidth,
-                    height: frameHeight,
-                    child: CustomPaint(
-                      painter: const _ViewfinderPainter(),
-                      child: const Center(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 14),
-                          child: Divider(height: 2, thickness: 2, color: AppColors.primary),
+                  child: ExcludeSemantics(
+                    child: SizedBox(
+                      width: frameWidth,
+                      height: frameHeight,
+                      child: CustomPaint(
+                        painter: const _ViewfinderPainter(),
+                        child: const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 14),
+                            child: Divider(height: 2, thickness: 2, color: AppColors.primary),
+                          ),
                         ),
                       ),
                     ),
@@ -376,41 +470,31 @@ class _ViewfinderOverlay extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: AppColors.ink.withValues(alpha: 0.78),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.white.withValues(alpha: 0.12)),
+                      border: Border.all(color: AppColors.white.withValues(alpha: 0.14)),
                     ),
                     child: const Text(
                       'Arahkan ke barcode produk',
+                      textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.white, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
                 SizedBox(height: isTight ? 6 : 12),
-                Material(
-                  color: AppColors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(22),
-                  child: InkWell(
-                    key: const Key('scanner-manual-input'),
-                    borderRadius: BorderRadius.circular(22),
-                    onTap: onManualInput,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.keyboard_outlined, color: AppColors.white, size: 18),
-                            SizedBox(width: 6),
-                            Text(
-                              'Input Manual',
-                              style: TextStyle(color: AppColors.white, fontSize: 13, fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ),
-                      ),
+                TextButton.icon(
+                  key: const Key('scanner-manual-input'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    backgroundColor: AppColors.white.withValues(alpha: 0.14),
+                    foregroundColor: AppColors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(22),
+                      side: BorderSide(color: AppColors.white.withValues(alpha: 0.16)),
                     ),
                   ),
+                  onPressed: onManualInput,
+                  icon: const Icon(Icons.keyboard_outlined, size: 18),
+                  label: const Text('Input Manual', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
@@ -467,41 +551,51 @@ class _ViewfinderPainter extends CustomPainter {
 }
 
 class _CameraErrorView extends StatelessWidget {
-  const _CameraErrorView({required this.onManualInput});
+  const _CameraErrorView({required this.onManualInput, required this.onRetry});
 
   final VoidCallback onManualInput;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppColors.ink,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.videocam_off_outlined, color: AppColors.subtle, size: 44),
-              const SizedBox(height: 12),
-              const Text(
-                'Kamera tidak dapat diakses. Periksa izin kamera atau gunakan Input Manual.',
-                key: Key('scanner-camera-error'),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.white, fontSize: 14, height: 1.4),
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.videocam_off_outlined, color: AppColors.subtle, size: 44),
+            const SizedBox(height: 12),
+            const Text(
+              'Kamera tidak dapat diakses. Periksa izin kamera atau gunakan Input Manual.',
+              key: Key('scanner-camera-error'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.white, fontSize: 14, height: 1.45),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              key: const Key('scanner-error-manual-input'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(180, kControlHeight),
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.white,
               ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const Key('scanner-error-manual-input'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(180, kMinTouchTarget),
-                  backgroundColor: AppColors.primary,
-                ),
-                onPressed: onManualInput,
-                icon: const Icon(Icons.keyboard_outlined, size: 18),
-                label: const Text('Input Manual'),
+              onPressed: onManualInput,
+              icon: const Icon(Icons.keyboard_outlined, size: 18),
+              label: const Text('Input Manual'),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              key: const Key('scanner-camera-retry'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                foregroundColor: AppColors.primaryLine,
               ),
-            ],
-          ),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Coba Lagi Kamera'),
+            ),
+          ],
         ),
       ),
     );
@@ -527,99 +621,118 @@ class _ScanResultSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final product = result.product;
     final found = product != null;
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.58;
 
-    return Container(
-      key: Key(found ? 'scanner-found-card' : 'scanner-not-found-card'),
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: found ? AppColors.primaryTint : AppColors.pendingTint,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              found ? 'KETEMU • ${result.code}' : 'TIDAK DITEMUKAN • ${result.code}',
-              style: TextStyle(
-                color: found ? AppColors.primaryText : AppColors.pendingText,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.2,
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: Key(found ? 'scanner-found-card' : 'scanner-not-found-card'),
+        width: double.infinity,
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        decoration: const BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: found ? AppColors.primaryTint : AppColors.pendingTint,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  found ? 'KETEMU • ${result.code}' : 'TIDAK DITEMUKAN • ${result.code}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: found ? AppColors.primaryText : AppColors.pendingText,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          if (found) ...[
-            Text(
-              product.name,
-              style: const TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Stok di rak: ${product.currentStock} ${product.unit} • ${formatRupiah(product.sellingPrice)}',
-              style: const TextStyle(color: AppColors.muted, fontSize: 13, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('scanner-add-to-cart'),
-              onPressed: () => onAddToCart(product),
-              child: const Text('+ Masuk Keranjang Transaksi'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              key: const Key('scanner-view-detail'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
-              onPressed: () => onViewDetail(product),
-              child: const Text('Lihat Detail Produk'),
-            ),
-          ] else ...[
-            const Text(
-              'Produk belum terdaftar',
-              style: TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Barcode tidak ditemukan di katalog aktif.',
-              style: TextStyle(color: AppColors.muted, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('scanner-create-product'),
-              onPressed: () => onCreateProduct(result.code),
-              child: const Text('+ Tambah Produk Baru'),
-            ),
-          ],
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: TextButton(
-              key: const Key('scanner-rescan'),
-              style: TextButton.styleFrom(
-                minimumSize: const Size.fromHeight(kMinTouchTarget),
-                backgroundColor: AppColors.surfaceAlt,
-                foregroundColor: AppColors.inkSoft,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+              const SizedBox(height: 10),
+              if (found) ...[
+                Text(
+                  product.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Stok di rak: ${product.currentStock} ${product.unit} • ${formatRupiah(product.sellingPrice)}',
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  key: const Key('scanner-add-to-cart'),
+                  onPressed: () => onAddToCart(product),
+                  child: const Text('+ Masuk Keranjang Transaksi'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('scanner-view-detail'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
+                  onPressed: () => onViewDetail(product),
+                  child: const Text('Lihat Detail Produk'),
+                ),
+              ] else ...[
+                const Text(
+                  'Produk belum terdaftar',
+                  style: TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Barcode tidak ditemukan di katalog aktif.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  key: const Key('scanner-create-product'),
+                  onPressed: () => onCreateProduct(result.code),
+                  child: const Text('+ Tambah Produk Baru'),
+                ),
+              ],
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  key: const Key('scanner-rescan'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(kMinTouchTarget),
+                    backgroundColor: AppColors.surfaceAlt,
+                    foregroundColor: AppColors.inkSoft,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+                  ),
+                  onPressed: onRescan,
+                  child: const Text('Scan Barang Lain'),
+                ),
               ),
-              onPressed: onRescan,
-              child: const Text('Scan Barang Lain'),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _ManualBarcodeDialog extends StatefulWidget {
-  const _ManualBarcodeDialog();
+  const _ManualBarcodeDialog({required this.pickOnly});
+
+  final bool pickOnly;
 
   @override
   State<_ManualBarcodeDialog> createState() => _ManualBarcodeDialogState();
@@ -627,6 +740,7 @@ class _ManualBarcodeDialog extends StatefulWidget {
 
 class _ManualBarcodeDialogState extends State<_ManualBarcodeDialog> {
   final TextEditingController _controller = TextEditingController();
+  String? _error;
 
   @override
   void dispose() {
@@ -636,25 +750,38 @@ class _ManualBarcodeDialogState extends State<_ManualBarcodeDialog> {
 
   void _submit() {
     final code = _controller.text.trim();
-    if (code.isEmpty) return;
+    if (code.isEmpty) {
+      setState(() => _error = 'Kode barcode atau SKU wajib diisi.');
+      return;
+    }
     Navigator.of(context).pop(code);
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Input Barcode Manual'),
+      title: const Text('Input Barcode Manual', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
       content: TextField(
         key: const Key('scanner-manual-field'),
         controller: _controller,
         autofocus: true,
+        maxLength: kMaxBarcodeLength,
         textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(hintText: 'Masukkan kode barcode / SKU'),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        decoration: InputDecoration(
+          labelText: 'Kode Barcode / SKU',
+          hintText: 'Contoh: 8992761134011',
+          helperText: 'Maksimal $kMaxBarcodeLength karakter',
+          errorText: _error,
+        ),
         onSubmitted: (_) => _submit(),
       ),
       actions: [
         TextButton(
           key: const Key('scanner-manual-cancel'),
+          style: TextButton.styleFrom(minimumSize: const Size(kMinTouchTarget, kMinTouchTarget)),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Batal'),
         ),
@@ -662,7 +789,7 @@ class _ManualBarcodeDialogState extends State<_ManualBarcodeDialog> {
           key: const Key('scanner-manual-submit'),
           style: FilledButton.styleFrom(minimumSize: const Size(88, kMinTouchTarget)),
           onPressed: _submit,
-          child: const Text('Cari'),
+          child: Text(widget.pickOnly ? 'Gunakan' : 'Cari'),
         ),
       ],
     );

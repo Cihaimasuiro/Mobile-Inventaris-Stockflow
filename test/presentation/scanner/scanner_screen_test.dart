@@ -1,13 +1,20 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:stokflow/core/di/providers.dart';
+import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/dev/fakes/fake_backend.dart';
 import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/domain/repositories/product_repository.dart';
+import 'package:stokflow/domain/validation/product_input_validator.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 
 class _ScannerHarness {
@@ -19,21 +26,60 @@ class _ScannerHarness {
   final List<String> pushedLocations;
 }
 
+class _FailingBarcodeProductRepository implements ProductRepository {
+  _FailingBarcodeProductRepository(this._inner, this._error);
+
+  final ProductRepository _inner;
+  final Object _error;
+
+  @override
+  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) =>
+      _inner.watchProducts(query: query, includeArchived: includeArchived);
+
+  @override
+  Stream<Product?> watchProduct(String id) => _inner.watchProduct(id);
+
+  @override
+  Future<Product?> findByBarcode(String barcode) async => throw _error;
+
+  @override
+  Future<Product> create(ProductInput input, {int initialStock = 0}) =>
+      _inner.create(input, initialStock: initialStock);
+
+  @override
+  Future<Product> update(String id, ProductInput input) => _inner.update(id, input);
+
+  @override
+  Future<void> archive(String id) => _inner.archive(id);
+}
+
 Future<_ScannerHarness> _pumpScanner(
   WidgetTester tester, {
   bool pickOnly = false,
+  bool useProviderOverride = false,
+  Size physicalSize = const Size(1170, 2532),
+  double devicePixelRatio = 3,
   void Function(String?)? onPicked,
+  ProductRepository Function(ProductRepository inner)? wrapProductRepo,
 }) async {
   tester.view
-    ..physicalSize = const Size(1170, 2532)
-    ..devicePixelRatio = 3;
+    ..physicalSize = physicalSize
+    ..devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.reset);
 
   final backend = FakeBackend();
   await seedDemoData(backend);
 
+  final baseProductRepo = InMemoryProductRepository(backend, backend.requireSession);
+  final productRepo = wrapProductRepo != null ? wrapProductRepo(baseProductRepo) : baseProductRepo;
+
   void Function(String code)? triggerDetect;
   final pushedLocations = <String>[];
+
+  Widget fakeView(BuildContext _, void Function(String code) onDetectCode) {
+    triggerDetect = onDetectCode;
+    return const ColoredBox(color: Color(0xFF0F172A));
+  }
 
   final router = GoRouter(
     initialLocation: pickOnly ? '/origin' : AppRoutes.scan,
@@ -61,10 +107,7 @@ Future<_ScannerHarness> _pumpScanner(
         path: AppRoutes.scan,
         builder: (_, state) => ScannerScreen(
           pickOnly: pickOnly || state.uri.queryParameters['mode'] == 'pick',
-          scannerBuilder: (_, onDetectCode) {
-            triggerDetect = onDetectCode;
-            return const ColoredBox(color: Color(0xFF0F172A));
-          },
+          scannerBuilder: useProviderOverride ? null : fakeView,
         ),
       ),
       GoRoute(
@@ -95,7 +138,8 @@ Future<_ScannerHarness> _pumpScanner(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        productRepositoryProvider.overrideWithValue(InMemoryProductRepository(backend, backend.requireSession)),
+        productRepositoryProvider.overrideWithValue(productRepo),
+        if (useProviderOverride) scannerViewBuilderProvider.overrideWithValue(fakeView),
       ],
       child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
     ),
@@ -116,7 +160,9 @@ Future<_ScannerHarness> _pumpScanner(
 }
 
 void main() {
-  testWidgets('menampilkan judul Scan Barcode, tombol Flash, petunjuk, dan Input Manual', (tester) async {
+  testWidgets('menampilkan judul Scan Barcode, tombol Flash nonaktif tanpa kamera, petunjuk, dan Input Manual', (
+    tester,
+  ) async {
     await _pumpScanner(tester);
 
     expect(find.text('Scan Barcode'), findsOneWidget);
@@ -126,7 +172,10 @@ void main() {
     expect(find.byKey(const Key('scanner-flash')), findsOneWidget);
     expect(find.byKey(const Key('scanner-manual-input')), findsOneWidget);
 
-    // Mengetuk Flash tanpa hardware kamera tidak boleh crash.
+    final flashButton = tester.widget<TextButton>(find.byKey(const Key('scanner-flash')));
+    expect(flashButton.onPressed, isNull);
+
+    // Mengetuk Flash yang nonaktif tidak boleh crash.
     await tester.tap(find.byKey(const Key('scanner-flash')));
     await tester.pump();
     expect(find.text('Scan Barcode'), findsOneWidget);
@@ -144,7 +193,7 @@ void main() {
     expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
     expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
     expect(find.text(kopi.name), findsOneWidget);
-    expect(find.text('Stok di rak: ${kopi.currentStock} ${kopi.unit} • Rp15.000'), findsOneWidget);
+    expect(find.text('Stok di rak: ${kopi.currentStock} ${kopi.unit} • Rp 15.000'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('scanner-add-to-cart')));
     await tester.pumpAndSettle();
@@ -225,13 +274,26 @@ void main() {
     expect(find.byKey(const Key('open-picker')), findsOneWidget);
   });
 
-  testWidgets('dialog Input Manual mencari barcode seperti hasil kamera', (tester) async {
+  testWidgets('dialog Input Manual memvalidasi kosong, membatasi panjang barcode, dan mencari produk', (tester) async {
     await _pumpScanner(tester);
 
     await tester.tap(find.byKey(const Key('scanner-manual-input')));
     await tester.pumpAndSettle();
 
     expect(find.text('Input Barcode Manual'), findsOneWidget);
+
+    // Submit kosong menampilkan pesan error.
+    await tester.tap(find.byKey(const Key('scanner-manual-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kode barcode atau SKU wajib diisi.'), findsOneWidget);
+
+    // Panjang input dibatasi maksimal kMaxBarcodeLength (64 karakter).
+    await tester.enterText(find.byKey(const Key('scanner-manual-field')), '9' * (kMaxBarcodeLength + 20));
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byKey(const Key('scanner-manual-field')));
+    expect(field.controller!.text.length, kMaxBarcodeLength);
+
+    // Masukkan barcode valid dan cari.
     await tester.enterText(find.byKey(const Key('scanner-manual-field')), '8999999000028');
     await tester.tap(find.byKey(const Key('scanner-manual-submit')));
     await tester.pumpAndSettle();
@@ -241,7 +303,103 @@ void main() {
     expect(find.text('Beras Pandan Wangi 5kg'), findsOneWidget);
   });
 
-  testWidgets('konstruktor default tanpa scannerBuilder aman dirender di widget test', (tester) async {
+  testWidgets('dialog Input Manual pada mode pickOnly langsung pop membawa kode', (tester) async {
+    String? pickedCode;
+    await _pumpScanner(tester, pickOnly: true, onPicked: (code) => pickedCode = code);
+
+    await tester.tap(find.byKey(const Key('scanner-manual-input')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gunakan'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('scanner-manual-field')), ' 8999999000011 ');
+    await tester.tap(find.byKey(const Key('scanner-manual-submit')));
+    await tester.pumpAndSettle();
+
+    expect(pickedCode, '8999999000011');
+    expect(find.byKey(const Key('open-picker')), findsOneWidget);
+  });
+
+  testWidgets('override scannerViewBuilderProvider menyuntikkan preview palsu tanpa parameter scannerBuilder', (
+    tester,
+  ) async {
+    final h = await _pumpScanner(tester, useProviderOverride: true);
+
+    expect(find.text('Arahkan ke barcode produk'), findsOneWidget);
+    h.emitCode('8992753123456');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
+    expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
+  });
+
+  testWidgets('error dari findByBarcode menampilkan SnackBar tanpa crash', (tester) async {
+    final h = await _pumpScanner(
+      tester,
+      wrapProductRepo: (inner) =>
+          _FailingBarcodeProductRepository(inner, const UnexpectedException('Gagal membaca database lokal.')),
+    );
+
+    h.emitCode('8992753123456');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Gagal membaca database lokal.'), findsOneWidget);
+    expect(find.byKey(const Key('scanner-found-card')), findsNothing);
+  });
+
+  testWidgets('izin kamera ditolak menampilkan _CameraErrorView, Flash nonaktif, Input Manual & resume izin jalan', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1170, 2532)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    const methodChannel = MethodChannel('dev.steenbakker.mobile_scanner/scanner/method');
+    const eventChannel = MethodChannel('dev.steenbakker.mobile_scanner/scanner/event');
+    const orientationChannel = MethodChannel('dev.steenbakker.mobile_scanner/scanner/deviceOrientation');
+
+    var permissionGranted = false;
+    var pauseCount = 0;
+    var startCount = 0;
+
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(eventChannel, (_) async => null);
+    messenger.setMockMethodCallHandler(orientationChannel, (_) async => null);
+    messenger.setMockMethodCallHandler(methodChannel, (call) async {
+      switch (call.method) {
+        case 'state':
+          return permissionGranted ? 1 : 2;
+        case 'request':
+          return permissionGranted;
+        case 'start':
+          startCount++;
+          return <String, Object?>{
+            'textureId': 1,
+            'cameraDirection': 1,
+            'numberOfCameras': 2,
+            'currentTorchState': TorchState.off.rawValue,
+            'size': <String, Object?>{'width': 640.0, 'height': 480.0},
+            'handlesCropAndRotation': true,
+            'naturalDeviceOrientation': 'PORTRAIT_UP',
+            'sensorOrientation': 90,
+          };
+        case 'pause':
+          pauseCount++;
+          return null;
+        case 'stop':
+        case 'dispose':
+        case 'toggleTorch':
+          return null;
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(methodChannel, null);
+      messenger.setMockMethodCallHandler(eventChannel, null);
+      messenger.setMockMethodCallHandler(orientationChannel, null);
+      MobileScannerController.resetPlatformSessionOwner();
+    });
+
     final backend = FakeBackend();
     await seedDemoData(backend);
 
@@ -262,7 +420,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Scan Barcode'), findsOneWidget);
-    expect(find.text('Flash'), findsOneWidget);
+    expect(find.byKey(const Key('scanner-camera-error')), findsOneWidget);
+    expect(find.byKey(const Key('scanner-error-manual-input')), findsOneWidget);
+
+    final disabledFlash = tester.widget<TextButton>(find.byKey(const Key('scanner-flash')));
+    expect(disabledFlash.onPressed, isNull);
+
+    // Input manual dari layar error tetap bisa mencari produk.
+    await tester.tap(find.byKey(const Key('scanner-error-manual-input')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('scanner-manual-field')), '8992753123456');
+    await tester.tap(find.byKey(const Key('scanner-manual-submit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('scanner-rescan')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scanner-camera-error')), findsOneWidget);
+
+    // Setelah pengguna memberi izin kamera di Pengaturan dan kembali ke aplikasi (resumed),
+    // kamera otomatis menyala ulang dan tombol Flash aktif kembali.
+    permissionGranted = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(startCount, 1);
+    expect(find.byKey(const Key('scanner-camera-error')), findsNothing);
     expect(find.text('Arahkan ke barcode produk'), findsOneWidget);
+    final enabledFlash = tester.widget<TextButton>(find.byKey(const Key('scanner-flash')));
+    expect(enabledFlash.onPressed, isNotNull);
+
+    // Saat kartu hasil terbuka kamera dijeda; Scan Barang Lain menyalakan ulang kamera.
+    await tester.tap(find.byKey(const Key('scanner-manual-input')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('scanner-manual-field')), '8992753123456');
+    await tester.tap(find.byKey(const Key('scanner-manual-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
+    expect(pauseCount, 1);
+
+    await tester.tap(find.byKey(const Key('scanner-rescan')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scanner-found-card')), findsNothing);
+    expect(startCount, 2);
+  });
+
+  testWidgets('render aman tanpa overflow pada layar sempit 320dp', (tester) async {
+    final h = await _pumpScanner(
+      tester,
+      physicalSize: const Size(640, 1136),
+      devicePixelRatio: 2, // 320x568 logical dp
+    );
+
+    expect(find.text('Scan Barcode'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    h.emitCode('8992753123456');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

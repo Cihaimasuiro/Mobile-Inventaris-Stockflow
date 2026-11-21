@@ -8,8 +8,11 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/dev/fakes/fake_backend.dart';
 import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
+import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/domain/repositories/product_repository.dart';
 import 'package:stokflow/presentation/catalog/add_product_screen.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
@@ -22,15 +25,42 @@ class _CrudHarness {
   Object? lastPoppedResult;
 }
 
-Future<_CrudHarness> _pumpCrudApp(WidgetTester tester, {String? mockedScanBarcode}) async {
+class _ThrowingProductRepository implements ProductRepository {
+  @override
+  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) => Stream.value(const []);
+
+  @override
+  Stream<Product?> watchProduct(String id) => Stream.value(null);
+
+  @override
+  Future<Product?> findByBarcode(String barcode) async => null;
+
+  @override
+  Future<Product> create(ProductInput input, {int initialStock = 0}) async => throw StateError('db locked');
+
+  @override
+  Future<Product> update(String id, ProductInput input) async => throw StateError('db locked');
+
+  @override
+  Future<void> archive(String id) async => throw StateError('db locked');
+}
+
+Future<_CrudHarness> _pumpCrudApp(
+  WidgetTester tester, {
+  String? mockedScanBarcode,
+  Size physicalSize = const Size(1170, 2532),
+  double devicePixelRatio = 3,
+  ProductRepository? productOverride,
+}) async {
   tester.view
-    ..physicalSize = const Size(1170, 2532)
-    ..devicePixelRatio = 3;
+    ..physicalSize = physicalSize
+    ..devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.reset);
 
   final backend = FakeBackend();
   await seedDemoData(backend);
-  final repo = InMemoryProductRepository(backend, backend.requireSession);
+  final repo = productOverride ?? InMemoryProductRepository(backend, backend.requireSession);
+  final sync = InMemorySyncRepository(backend, backend.requireSession);
 
   late final _CrudHarness harness;
   final router = GoRouter(
@@ -96,7 +126,7 @@ Future<_CrudHarness> _pumpCrudApp(WidgetTester tester, {String? mockedScanBarcod
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [productRepositoryProvider.overrideWithValue(repo)],
+      overrides: [productRepositoryProvider.overrideWithValue(repo), syncRepositoryProvider.overrideWithValue(sync)],
       child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
     ),
   );
@@ -117,10 +147,67 @@ void main() {
       expect(parseRupiahInput('   '), isNull);
       expect(parseRupiahInput('abc'), isNull);
     });
+
+    test('RupiahInputFormatter preserves cursor offset on mid-number edits and caps at 9 digits', () {
+      const formatter = RupiahInputFormatter();
+
+      // Ketik normal di akhir.
+      final typed = formatter.formatEditUpdate(
+        const TextEditingValue(text: '1.450', selection: TextSelection.collapsed(offset: 5)),
+        const TextEditingValue(text: '1.4500', selection: TextSelection.collapsed(offset: 6)),
+      );
+      expect(typed.text, '14.500');
+      expect(typed.selection.baseOffset, 6);
+
+      // Sisip digit di tengah angka ('14.500' -> sisip '2' setelah '1' => '124.500', kursor di offset 2).
+      final insertedMid = formatter.formatEditUpdate(
+        const TextEditingValue(text: '14.500', selection: TextSelection.collapsed(offset: 1)),
+        const TextEditingValue(text: '124.500', selection: TextSelection.collapsed(offset: 2)),
+      );
+      expect(insertedMid.text, '124.500');
+      expect(insertedMid.selection.baseOffset, 2);
+
+      // Sisip digit yang memicu titik pemisah baru ('123.500' -> sisip '4' setelah '3' => '1.234.500', offset 5).
+      final insertedCrossSep = formatter.formatEditUpdate(
+        const TextEditingValue(text: '123.500', selection: TextSelection.collapsed(offset: 3)),
+        const TextEditingValue(text: '1234.500', selection: TextSelection.collapsed(offset: 4)),
+      );
+      expect(insertedCrossSep.text, '1.234.500');
+      expect(insertedCrossSep.selection.baseOffset, 5);
+
+      // Hapus digit di tengah ('12.500' -> hapus '2' => '1.500', offset 1).
+      final deletedMid = formatter.formatEditUpdate(
+        const TextEditingValue(text: '12.500', selection: TextSelection.collapsed(offset: 2)),
+        const TextEditingValue(text: '1.500', selection: TextSelection.collapsed(offset: 1)),
+      );
+      expect(deletedMid.text, '1.500');
+      expect(deletedMid.selection.baseOffset, 1);
+
+      // Normalisasi nol di depan ('0' -> ketik '5' => '5', offset 1).
+      final leadingZero = formatter.formatEditUpdate(
+        const TextEditingValue(text: '0', selection: TextSelection.collapsed(offset: 1)),
+        const TextEditingValue(text: '05', selection: TextSelection.collapsed(offset: 2)),
+      );
+      expect(leadingZero.text, '5');
+      expect(leadingZero.selection.baseOffset, 1);
+
+      // Batas aman 9 digit (<= 999.999.999).
+      final pastedLong = formatter.formatEditUpdate(
+        TextEditingValue.empty,
+        const TextEditingValue(text: '123456789012', selection: TextSelection.collapsed(offset: 12)),
+      );
+      expect(pastedLong.text, '123.456.789');
+
+      final blockedExtra = formatter.formatEditUpdate(
+        const TextEditingValue(text: '999.999.999', selection: TextSelection.collapsed(offset: 11)),
+        const TextEditingValue(text: '999.999.9991', selection: TextSelection.collapsed(offset: 12)),
+      );
+      expect(blockedExtra.text, '999.999.999');
+    });
   });
 
   group('Layar 03 - AddProductScreen', () {
-    testWidgets('creates a valid product and pops with created Product', (tester) async {
+    testWidgets('creates a valid product, shows SnackBar, and pops with created Product', (tester) async {
       final h = await _pumpCrudApp(tester);
       final beforeCount = h.backend.products.length;
 
@@ -129,6 +216,11 @@ void main() {
 
       expect(find.text('Tambah Produk'), findsOneWidget);
       expect(find.text('Baru'), findsOneWidget);
+
+      // Stok awal default kosong dengan hint '0' agar mengetik '24' menghasilkan '24' (bukan '024').
+      final stockField = tester.widget<TextField>(find.byKey(const Key('product-initial-stock')));
+      expect(stockField.controller?.text, isEmpty);
+      expect(stockField.decoration?.hintText, '0');
 
       await tester.enterText(find.byKey(const Key('product-barcode')), '8992761134011');
       await tester.enterText(find.byKey(const Key('product-name')), 'Kopi Kapal Api 165gr');
@@ -147,6 +239,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('HOME_HOST'), findsOneWidget);
+      expect(find.text('Produk berhasil ditambahkan.'), findsOneWidget);
       expect(h.backend.products.length, beforeCount + 1);
       final created = h.lastPoppedResult as Product?;
       expect(created, isNotNull);
@@ -158,6 +251,28 @@ void main() {
       expect(created.sellingPrice, 14500);
       expect(created.status, ProductStatus.active);
       expect(created.syncStatus, SyncStatus.pending);
+    });
+
+    testWidgets('empty initial stock defaults to 0 on save and stock caps at 9 digits', (tester) async {
+      final h = await _pumpCrudApp(tester);
+
+      await tester.tap(find.byKey(const Key('host-open-add')));
+      await tester.pumpAndSettle();
+
+      // Cek batas 9 digit pada stok awal.
+      await tester.enterText(find.byKey(const Key('product-initial-stock')), '123456789012');
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byKey(const Key('product-initial-stock'))).controller?.text, '123456789');
+
+      // Kosongkan stok awal -> tersimpan sebagai 0.
+      await tester.enterText(find.byKey(const Key('product-initial-stock')), '');
+      await tester.enterText(find.byKey(const Key('product-name')), 'Garam Dapur');
+      await tester.enterText(find.byKey(const Key('product-selling-price')), '3500');
+      await tester.tap(find.byKey(const Key('product-save')));
+      await tester.pumpAndSettle();
+
+      final created = h.lastPoppedResult as Product?;
+      expect(created?.currentStock, 0);
     });
 
     testWidgets('shows validation errors when required fields are empty', (tester) async {
@@ -175,7 +290,7 @@ void main() {
       expect(h.backend.products.length, beforeCount);
     });
 
-    testWidgets('shows inline error on duplicate barcode', (tester) async {
+    testWidgets('attaches DuplicateBarcodeException directly to skuBarcode field and banner', (tester) async {
       final h = await _pumpCrudApp(tester);
       final existingBarcode = h.backend.products.first.skuBarcode!;
 
@@ -190,7 +305,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('product-form-error')), findsOneWidget);
-      expect(find.textContaining(existingBarcode), findsAtLeastNWidgets(1));
+      final barcodeField = tester.widget<TextField>(find.byKey(const Key('product-barcode')));
+      expect(barcodeField.decoration?.errorText, contains(existingBarcode));
     });
 
     testWidgets('shows inline error when business is inactive', (tester) async {
@@ -207,6 +323,21 @@ void main() {
 
       expect(find.byKey(const Key('product-form-error')), findsOneWidget);
       expect(find.textContaining('tidak aktif'), findsOneWidget);
+    });
+
+    testWidgets('catches unexpected non-AppException via messageOf', (tester) async {
+      await _pumpCrudApp(tester, productOverride: _ThrowingProductRepository());
+
+      await tester.tap(find.byKey(const Key('host-open-add')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('product-name')), 'Teh Botol');
+      await tester.enterText(find.byKey(const Key('product-selling-price')), '5000');
+      await tester.tap(find.byKey(const Key('product-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('product-form-error')), findsOneWidget);
+      expect(find.text('Terjadi kesalahan tak terduga.'), findsOneWidget);
     });
 
     testWidgets('prefills barcode when initialBarcode is provided', (tester) async {
@@ -277,6 +408,27 @@ void main() {
       expect(stored.syncStatus, SyncStatus.pending);
     });
 
+    testWidgets('shows FAILED sync error card with retry button calling retryFailed', (tester) async {
+      final h = await _pumpCrudApp(tester);
+      final target = h.backend.products.first;
+      h.backend.replaceProduct(target.copyWith(syncStatus: SyncStatus.failed, syncErrorCode: 'DUPLICATE_BARCODE'));
+      h.backend.notify();
+
+      h.router.go(AppRoutes.product(target.id));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('product-sync-error')), findsOneWidget);
+      expect(find.textContaining('Barcode sudah dipakai produk lain.'), findsOneWidget);
+      expect(find.byKey(const Key('product-sync-retry')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('product-sync-retry')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('product-sync-error')), findsNothing);
+      expect(h.backend.findProduct(kDemoSession.businessId, target.id)!.syncStatus, SyncStatus.synced);
+    });
+
     testWidgets('picks barcode via /scan?mode=pick on edit screen', (tester) async {
       final h = await _pumpCrudApp(tester, mockedScanBarcode: '8995554443332');
       final target = h.backend.products.first;
@@ -295,7 +447,7 @@ void main() {
       expect(field.controller?.text, '8995554443332');
     });
 
-    testWidgets('catches duplicate barcode on update and shows inline error', (tester) async {
+    testWidgets('catches duplicate barcode on update and attaches to field and banner', (tester) async {
       final h = await _pumpCrudApp(tester);
       final first = h.backend.products[0];
       final secondBarcode = h.backend.products[1].skuBarcode!;
@@ -310,7 +462,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('product-form-error')), findsOneWidget);
-      expect(find.textContaining('sudah dipakai'), findsOneWidget);
+      final barcodeField = tester.widget<TextField>(find.byKey(const Key('product-barcode')));
+      expect(barcodeField.decoration?.errorText, contains('sudah dipakai'));
     });
 
     testWidgets('archive dialog cancel keeps ACTIVE, confirm archives and pops', (tester) async {
@@ -350,13 +503,15 @@ void main() {
       expect(stored.syncStatus, SyncStatus.pending);
     });
 
-    testWidgets('archived product renders read-only notice and disables inputs and buttons', (tester) async {
+    testWidgets('archived product displays Diarsipkan badge, read-only notice, and disables inputs', (tester) async {
       final h = await _pumpCrudApp(tester);
       final archived = h.backend.products.firstWhere((p) => p.status == ProductStatus.archived);
 
       h.router.go(AppRoutes.product(archived.id));
       await tester.pumpAndSettle();
 
+      expect(find.text('Diarsipkan'), findsOneWidget);
+      expect(find.text('Mode Edit'), findsNothing);
       expect(find.text('Produk sudah diarsipkan (hanya baca).'), findsOneWidget);
       expect(find.text('ARCHIVED'), findsOneWidget);
 
@@ -386,6 +541,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('product-not-found')), findsOneWidget);
+    });
+
+    testWidgets('renders cleanly without overflow on narrow 320x568 viewport', (tester) async {
+      final h = await _pumpCrudApp(tester, physicalSize: const Size(320, 568), devicePixelRatio: 1);
+      final target = h.backend.products.first;
+
+      h.router.go(AppRoutes.product(target.id));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }

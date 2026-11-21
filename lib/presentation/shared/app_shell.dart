@@ -49,42 +49,26 @@ class AppBottomBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 64,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 68),
           child: Row(
             children: [
               Expanded(
                 child: _BarItem(
                   key: const Key('nav-home'),
                   icon: Icons.home_outlined,
+                  activeIcon: Icons.home,
                   label: 'Beranda',
                   selected: currentIndex == 0,
                   onTap: onHome,
                 ),
               ),
-              Expanded(
-                child: Center(
-                  child: Semantics(
-                    button: true,
-                    label: 'Scan',
-                    child: InkResponse(
-                      key: const Key('nav-scan'),
-                      onTap: onScan,
-                      radius: 32,
-                      child: Container(
-                        width: 52,
-                        height: 52,
-                        decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
-                        child: const Icon(Icons.qr_code_scanner, color: AppColors.white),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              Expanded(child: _ScanBarButton(onTap: onScan)),
               Expanded(
                 child: _BarItem(
                   key: const Key('nav-history'),
                   icon: Icons.receipt_long_outlined,
+                  activeIcon: Icons.receipt_long,
                   label: 'Riwayat',
                   selected: currentIndex == 1,
                   onTap: onHistory,
@@ -98,31 +82,96 @@ class AppBottomBar extends StatelessWidget {
   }
 }
 
+class _ScanBarButton extends StatelessWidget {
+  const _ScanBarButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Scan barcode',
+      child: InkWell(
+        key: const Key('nav-scan'),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+                  child: const Icon(Icons.qr_code_scanner, color: AppColors.white, size: 22),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'Scan',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: AppColors.primaryText, fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BarItem extends StatelessWidget {
-  const _BarItem({required this.icon, required this.label, required this.selected, required this.onTap, super.key});
+  const _BarItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
 
   final IconData icon;
+  final IconData activeIcon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.primary : AppColors.muted;
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: kMinTouchTarget),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(color: color, fontSize: 11, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+    final color = selected ? AppColors.primaryText : AppColors.muted;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(selected ? activeIcon : icon, color: color, size: 24),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

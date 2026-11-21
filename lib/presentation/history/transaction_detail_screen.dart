@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
@@ -11,6 +10,8 @@ import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
+import 'package:stokflow/presentation/shared/back_navigation.dart';
+import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 
 /// Layar 08: Detail Transaksi (FR-17, FR-21). Nomor, status sinkronisasi (dengan aksi Coba lagi
@@ -20,21 +21,19 @@ class TransactionDetailScreen extends ConsumerWidget {
 
   final String transactionId;
 
-  void _back(BuildContext context) => context.canPop() ? context.pop() : context.go(AppRoutes.history);
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transaction = ref.watch(transactionDetailProvider(transactionId));
     final value = transaction.value;
     return Scaffold(
       appBar: AppBar(
-        leading: BackButton(onPressed: () => _back(context)),
+        leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.history)),
         title: const Text('Detail Transaksi'),
         actions: [
           if (value != null)
             Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: SyncStatusChip(status: value.syncStatus),
+              child: Center(child: SyncStatusChip(status: value.syncStatus)),
             ),
         ],
       ),
@@ -49,7 +48,7 @@ class TransactionDetailScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               )
-            : _DetailBody(transaction: t, onBack: () => _back(context)),
+            : _DetailBody(transaction: t, onBack: () => popOrGo(context, AppRoutes.history)),
       ),
     );
   }
@@ -69,13 +68,23 @@ class _DetailBody extends ConsumerWidget {
         ? '${session.userName} (Owner)'
         : 'Pengguna lain';
     final sign = t.type.sign;
+    final infoRows = <Widget>[
+      _InfoRow(label: 'Waktu Kejadian', value: formatFullDateTime(t.transactionAt)),
+      _InfoRow(label: 'Dicatat Oleh', value: recordedBy),
+      _InfoRow(label: 'Total Item & Unit', value: '${t.itemCount} Produk • $sign${t.totalQuantity} Unit'),
+      if ((t.notes ?? '').trim().isNotEmpty) _InfoRow(label: 'Catatan', value: t.notes!.trim()),
+    ];
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: t.type.tint, borderRadius: BorderRadius.circular(kRadius)),
+          decoration: BoxDecoration(
+            color: t.type.tint,
+            borderRadius: BorderRadius.circular(kRadius),
+            border: Border.all(color: t.type.color.withValues(alpha: 0.2)),
+          ),
           child: Text.rich(
             TextSpan(
               children: [
@@ -85,7 +94,11 @@ class _DetailBody extends ConsumerWidget {
                 ),
                 TextSpan(
                   text: '#${t.number}',
-                  style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
             ),
@@ -94,7 +107,14 @@ class _DetailBody extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        _SyncInfo(transaction: t),
+        _Card(
+          children: [
+            for (var i = 0; i < infoRows.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: AppColors.line),
+              infoRows[i],
+            ],
+          ],
+        ),
         const SizedBox(height: 16),
         Text('Rincian Barang (${t.itemCount} Item)', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
@@ -107,14 +127,7 @@ class _DetailBody extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        _Card(
-          children: [
-            if ((t.notes ?? '').trim().isNotEmpty) _InfoRow(label: 'Catatan', value: t.notes!.trim()),
-            _InfoRow(label: 'Total Item & Unit', value: '${t.itemCount} Produk • $sign${t.totalQuantity} Unit'),
-            _InfoRow(label: 'Dicatat Oleh', value: recordedBy),
-            _InfoRow(label: 'Waktu Kejadian', value: formatFullDateTime(t.transactionAt)),
-          ],
-        ),
+        _SyncInfo(transaction: t),
         const SizedBox(height: 16),
         OutlinedButton(key: const Key('detail-back'), onPressed: onBack, child: const Text('Kembali ke Riwayat')),
       ],
@@ -127,44 +140,88 @@ class _SyncInfo extends ConsumerWidget {
 
   final StockTransaction transaction;
 
+  Future<void> _retryFailed(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref.read(syncRepositoryProvider).retryFailed();
+    } on Object catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = transaction;
-    final (background, color, message) = switch (t.syncStatus) {
-      SyncStatus.synced => (AppColors.primarySoft, AppColors.primaryText, 'Tersinkron ke Cloud Server'),
-      SyncStatus.pending => (AppColors.pendingTint, AppColors.pendingText, 'Menunggu sinkronisasi. Data aman di HP.'),
+    final (background, borderColor, color, icon, message) = switch (t.syncStatus) {
+      SyncStatus.synced => (
+        AppColors.primarySoft,
+        AppColors.primaryLine,
+        AppColors.primaryText,
+        Icons.cloud_done_outlined,
+        'Tersinkron ke Cloud Server',
+      ),
+      SyncStatus.pending => (
+        AppColors.pendingTint,
+        AppColors.pending.withValues(alpha: 0.4),
+        AppColors.pendingText,
+        Icons.schedule,
+        'Menunggu sinkronisasi. Data aman di HP.',
+      ),
       SyncStatus.failed => (
         AppColors.errorTint,
+        AppColors.error.withValues(alpha: 0.28),
         AppColors.error,
+        Icons.error_outline,
         'Ditolak server: ${syncErrorMessage(t.syncErrorCode)}',
       ),
     };
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(kRadius)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            message,
-            key: const Key('detail-sync-message'),
-            style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13),
-          ),
-          const SizedBox(height: 4),
-          SelectableText('ID: ${t.id}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-          if (t.syncStatus == SyncStatus.failed) ...[
-            const SizedBox(height: 8),
-            FilledButton(
-              key: const Key('detail-retry'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(kMinTouchTarget),
-                backgroundColor: AppColors.error,
-              ),
-              onPressed: () => ref.read(syncRepositoryProvider).retryFailed(),
-              child: const Text('Coba lagi'),
+    return Semantics(
+      liveRegion: t.syncStatus == SyncStatus.failed,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(kRadius),
+          border: Border.all(color: borderColor),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(icon, color: color, size: 17),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    message,
+                    key: const Key('detail-sync-message'),
+                    style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13, height: 1.3),
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 6),
+            SelectableText('ID: ${t.id}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+            if (t.syncStatus == SyncStatus.failed) ...[
+              const SizedBox(height: 10),
+              FilledButton(
+                key: const Key('detail-retry'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(kMinTouchTarget),
+                  backgroundColor: AppColors.error,
+                ),
+                onPressed: () => _retryFailed(context, ref),
+                child: const Text('Coba lagi'),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -194,45 +251,47 @@ class _ItemRow extends StatelessWidget {
   final StockTransactionItem item;
   final TransactionType type;
 
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return '?';
-    return words.take(2).map((w) => w[0].toUpperCase()).join();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(8)),
-            child: Text(
-              _initials(item.productName),
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.inkSoft),
-            ),
-          ),
+          ProductMonogram(name: item.productName, size: 40, borderRadius: 8, soft: true),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item.productName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                Text(
+                  item.productName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   'Modal: ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             '${type.sign}${item.quantity} ${item.unit}',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: type.textColor),
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: type.textColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ],
       ),
@@ -249,16 +308,26 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 120,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 108, maxWidth: 124),
             child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           ),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
         ],
       ),

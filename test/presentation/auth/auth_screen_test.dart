@@ -1,10 +1,40 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:stokflow/core/di/providers.dart';
+import 'package:stokflow/core/errors/app_exception.dart';
+import 'package:stokflow/core/theme/app_colors.dart';
+import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
+import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
 
 import '../../support/pump_app.dart';
+
+class _ThrowingAuthRepository implements AuthRepository {
+  _ThrowingAuthRepository(this.error);
+
+  final Object error;
+  int loginCalls = 0;
+
+  @override
+  Stream<AuthSession?> watchSession() => Stream.value(null);
+
+  @override
+  Future<AuthSession> login({required String identifier, required String password}) async {
+    loginCalls++;
+    throw error;
+  }
+
+  @override
+  Future<AuthSession> register(RegisterInput input) async => throw error;
+
+  @override
+  Future<void> logout() async {}
+}
 
 Future<void> _enter(WidgetTester tester, String key, String text) async {
   final finder = find.byKey(Key(key));
@@ -41,7 +71,9 @@ void main() {
   });
 
   group('Masuk', () {
-    testWidgets('belum login: tampil layar masuk sesuai mockup layar 01', (tester) async {
+    testWidgets('belum login: tampil layar masuk sesuai mockup layar 01 dengan tab hijau aktif dan hint', (
+      tester,
+    ) async {
       await pumpApp(tester, loggedIn: false);
 
       expect(find.text('Atur stok toko\nsecepat scan barcode!'), findsOneWidget);
@@ -52,6 +84,16 @@ void main() {
       expect(find.text('PIN / Kata Sandi'), findsOneWidget);
       expect(find.text('Lanjut ke Toko Saya'), findsOneWidget);
       expect(find.text('100% Offline-First Ready'), findsOneWidget);
+
+      final idField = tester.widget<TextField>(find.byKey(const Key('auth-identifier')));
+      final passField = tester.widget<TextField>(find.byKey(const Key('auth-password')));
+      expect(idField.decoration?.hintText, '0812-3456-7890 atau email');
+      expect(passField.decoration?.hintText, 'Minimal 6 karakter');
+
+      final activeTab = tester.widget<AnimatedContainer>(
+        find.descendant(of: find.byKey(const Key('tab-login')), matching: find.byType(AnimatedContainer)),
+      );
+      expect((activeTab.decoration as BoxDecoration?)?.color, AppColors.primary);
     });
 
     testWidgets('submit kosong menampilkan kesalahan per field dan tidak memanggil server', (tester) async {
@@ -64,16 +106,62 @@ void main() {
       expect(h.backend.session, isNull);
     });
 
-    testWidgets('kata sandi salah menampilkan pesan dari server dan tetap di layar masuk', (tester) async {
-      await pumpApp(tester, loggedIn: false);
-      await _enter(tester, 'auth-identifier', 'budi@tokomajujaya.com');
-      await _enter(tester, 'auth-password', 'salah');
+    testWidgets('validasi format email/HP dan minimal 6 karakter kata sandi sebelum memanggil server', (tester) async {
+      final repo = _ThrowingAuthRepository(const UnauthorizedException('Identitas atau kata sandi salah.'));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(theme: buildAppTheme(), home: const AuthScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
+      await _enter(tester, 'auth-identifier', 'bukan-email');
+      await _enter(tester, 'auth-password', '12345');
       await _submit(tester);
 
+      expect(find.text('Masukkan nomor HP atau email yang valid.'), findsOneWidget);
+      expect(find.text('Kata sandi minimal 6 karakter.'), findsOneWidget);
+      expect(repo.loginCalls, 0);
+    });
+
+    testWidgets('kata sandi salah menampilkan pesan dari server dan tetap di layar masuk', (tester) async {
+      final repo = _ThrowingAuthRepository(const UnauthorizedException('Identitas atau kata sandi salah.'));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(theme: buildAppTheme(), home: const AuthScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _enter(tester, 'auth-identifier', 'budi@tokomajujaya.com');
+      await _enter(tester, 'auth-password', 'salah123');
+      await _submit(tester);
+
+      expect(repo.loginCalls, 1);
       expect(find.byKey(const Key('auth-form-error')), findsOneWidget);
       expect(find.text('Identitas atau kata sandi salah.'), findsOneWidget);
       expect(find.text('Lanjut ke Toko Saya'), findsOneWidget);
+    });
+
+    testWidgets('kesalahan tak terduga (non-AppException) tertangkap rapi via messageOf', (tester) async {
+      final repo = _ThrowingAuthRepository(StateError('internal secret detail'));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(theme: buildAppTheme(), home: const AuthScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _enter(tester, 'auth-identifier', '081234567890');
+      await _enter(tester, 'auth-password', 'rahasia1');
+      await _submit(tester);
+
+      expect(find.byKey(const Key('auth-form-error')), findsOneWidget);
+      expect(find.text('Terjadi kesalahan tak terduga.'), findsOneWidget);
+      expect(find.textContaining('internal secret'), findsNothing);
     });
 
     testWidgets('login berhasil: auth guard mengarahkan ke beranda', (tester) async {
@@ -108,6 +196,23 @@ void main() {
 
       await _enter(tester, 'auth-identifier', '0812-3456-7890');
       expect(find.text('Valid'), findsOneWidget);
+    });
+
+    testWidgets('tidak overflow pada layar sempit 320x568', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authRepositoryProvider.overrideWithValue(_ThrowingAuthRepository(StateError('unused')))],
+          child: MaterialApp(theme: buildAppTheme(), home: const AuthScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
     });
   });
 

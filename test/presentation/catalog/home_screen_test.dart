@@ -11,20 +11,47 @@ import 'package:stokflow/dev/fakes/in_memory_auth_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_transaction_repository.dart';
+import 'package:stokflow/domain/entities/sync_summary.dart';
+import 'package:stokflow/domain/repositories/sync_repository.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
 import 'package:stokflow/presentation/catalog/product_tile.dart';
 
+class _StubSyncRepo implements SyncRepository {
+  _StubSyncRepo(this.summary);
+
+  final SyncSummary summary;
+  int syncCalls = 0;
+
+  @override
+  Stream<SyncSummary> watchSummary() => Stream.value(summary);
+
+  @override
+  Future<void> syncNow() async {
+    syncCalls++;
+  }
+
+  @override
+  Future<void> retryFailed() async {}
+}
+
 class _HomeHarness {
-  _HomeHarness(this.backend, this.lastLocation);
+  _HomeHarness(this.backend, this.syncRepo, this.lastLocation);
 
   final FakeBackend backend;
+  final InMemorySyncRepository syncRepo;
   final ValueNotifier<String> lastLocation;
 }
 
-Future<_HomeHarness> _pumpHome(WidgetTester tester, {bool seeded = true}) async {
+Future<_HomeHarness> _pumpHome(
+  WidgetTester tester, {
+  bool seeded = true,
+  Size physicalSize = const Size(1170, 2532),
+  double devicePixelRatio = 3,
+  SyncRepository? syncOverride,
+}) async {
   tester.view
-    ..physicalSize = const Size(1170, 2532)
-    ..devicePixelRatio = 3;
+    ..physicalSize = physicalSize
+    ..devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.reset);
 
   final backend = FakeBackend();
@@ -34,6 +61,7 @@ Future<_HomeHarness> _pumpHome(WidgetTester tester, {bool seeded = true}) async 
     backend.session = kDemoSession;
   }
 
+  final syncRepo = InMemorySyncRepository(backend, backend.requireSession);
   final lastLocation = ValueNotifier<String>(AppRoutes.home);
   addTearDown(lastLocation.dispose);
 
@@ -61,13 +89,14 @@ Future<_HomeHarness> _pumpHome(WidgetTester tester, {bool seeded = true}) async 
         authRepositoryProvider.overrideWithValue(InMemoryAuthRepository(backend)),
         productRepositoryProvider.overrideWithValue(InMemoryProductRepository(backend, backend.requireSession)),
         transactionRepositoryProvider.overrideWithValue(InMemoryTransactionRepository(backend, backend.requireSession)),
-        syncRepositoryProvider.overrideWithValue(InMemorySyncRepository(backend, backend.requireSession)),
+        syncRepositoryProvider.overrideWithValue(syncOverride ?? syncRepo),
       ],
       child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
     ),
   );
-  await tester.pumpAndSettle();
-  return _HomeHarness(backend, lastLocation);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+  return _HomeHarness(backend, syncRepo, lastLocation);
 }
 
 void main() {
@@ -85,7 +114,7 @@ void main() {
     expect(find.text('Kopi Susu Gula Aren 250ml'), findsOneWidget);
     expect(find.text('8992753123456'), findsOneWidget);
     expect(find.text('32 pcs'), findsOneWidget);
-    expect(find.text('Rp15.000'), findsOneWidget);
+    expect(find.text('Rp 15.000'), findsOneWidget);
     // Produk ARCHIVED (Teh Botol Lama) tidak boleh muncul di katalog.
     expect(find.text('Teh Botol Lama'), findsNothing);
   });
@@ -180,6 +209,38 @@ void main() {
     expect(find.byKey(const Key('sync-status-line')), findsNothing);
   });
 
+  testWidgets('badge menampilkan Offline (bukan Synced) ketika perangkat offline', (tester) async {
+    final h = await _pumpHome(tester, seeded: false);
+    expect(find.text('Synced'), findsOneWidget);
+
+    h.syncRepo.isOffline = true;
+    await tester.pumpAndSettle();
+
+    expect(find.text('Offline'), findsOneWidget);
+    expect(find.text('Synced'), findsNothing);
+    expect(find.text('Offline. Data tetap tersimpan di HP.'), findsOneWidget);
+  });
+
+  testWidgets('initialPullDone false dan katalog kosong menampilkan state sinkronisasi awal', (tester) async {
+    final syncingRepo = _StubSyncRepo(const SyncSummary(isSyncing: true, initialPullDone: false));
+    await _pumpHome(tester, seeded: false, syncOverride: syncingRepo);
+
+    expect(find.byKey(const Key('catalog-initial-pull')), findsOneWidget);
+    expect(find.text('Menyelaraskan data toko...'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-empty')), findsNothing);
+
+    final idleRepo = _StubSyncRepo(const SyncSummary(isSyncing: false, initialPullDone: false));
+    await _pumpHome(tester, seeded: false, syncOverride: idleRepo);
+
+    expect(find.byKey(const Key('catalog-initial-pull')), findsOneWidget);
+    expect(find.text('Data toko belum tersinkron'), findsOneWidget);
+    expect(find.byKey(const Key('catalog-empty')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('catalog-initial-pull-retry')));
+    await tester.pump();
+    expect(idleRepo.syncCalls, 1);
+  });
+
   testWidgets('tombol logout memunculkan peringatan saat ada data belum tersinkron', (tester) async {
     await _pumpHome(tester);
 
@@ -203,5 +264,17 @@ void main() {
     await tester.tap(find.byKey(const Key('catalog-empty-add')));
     await tester.pumpAndSettle();
     expect(h.lastLocation.value, AppRoutes.newProduct);
+  });
+
+  testWidgets('tidak overflow pada ukuran sempit 320x568 dan standar 390x844', (tester) async {
+    await _pumpHome(tester, physicalSize: const Size(320, 568), devicePixelRatio: 1);
+    expect(tester.takeException(), isNull);
+
+    await tester.enterText(find.byKey(const Key('home-search')), 'Kopi Susu');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await _pumpHome(tester, physicalSize: const Size(390, 844), devicePixelRatio: 1);
+    expect(tester.takeException(), isNull);
   });
 }

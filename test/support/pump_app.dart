@@ -14,6 +14,7 @@ import 'package:stokflow/dev/fakes/in_memory_auth_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_transaction_repository.dart';
+import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 
 class AppHarness {
   AppHarness(this.tester, this.backend);
@@ -52,6 +53,7 @@ Future<AppHarness> pumpApp(WidgetTester tester, {bool seeded = true, bool logged
         productRepositoryProvider.overrideWithValue(InMemoryProductRepository(backend, backend.requireSession)),
         transactionRepositoryProvider.overrideWithValue(InMemoryTransactionRepository(backend, backend.requireSession)),
         syncRepositoryProvider.overrideWithValue(InMemorySyncRepository(backend, backend.requireSession)),
+        scannerViewBuilderProvider.overrideWithValue((_, _) => const SizedBox.shrink()),
       ],
       child: const StokflowApp(),
     ),

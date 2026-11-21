@@ -1,33 +1,25 @@
-import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
-import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
-import 'package:stokflow/core/utils/transaction_number.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
-import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/domain/validation/new_transaction_validator.dart';
+import 'package:stokflow/presentation/catalog/catalog_providers.dart';
+import 'package:stokflow/presentation/shared/back_navigation.dart';
+import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 import 'package:stokflow/presentation/transactions/product_picker_sheet.dart';
 
-final _txPreviewListProvider = StreamProvider.autoDispose<List<StockTransaction>>(
-  (ref) => ref.watch(transactionRepositoryProvider).watchTransactions(limit: 1000),
-);
-
-final _activeProductsProvider = StreamProvider.autoDispose<List<Product>>(
-  (ref) => ref.watch(productRepositoryProvider).watchProducts(),
-);
-
-final _productByIdProvider = StreamProvider.autoDispose.family<Product?, String>(
-  (ref, id) => ref.watch(productRepositoryProvider).watchProduct(id),
+final _nextTransactionNumberProvider = StreamProvider.autoDispose<String>(
+  (ref) => ref.watch(transactionRepositoryProvider).watchNextTransactionNumber(),
 );
 
 /// Layar 05: Keranjang Transaksi (FR-12 sampai FR-17).
@@ -61,7 +53,7 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
     final initialId = widget.initialProductId;
     if (initialId != null && initialId.isNotEmpty) {
       _initialProductSub = ref.listenManual<AsyncValue<Product?>>(
-        _productByIdProvider(initialId),
+        productDetailProvider(initialId),
         (_, next) => _applyInitialProduct(next.value),
         fireImmediately: true,
       );
@@ -80,6 +72,16 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
     if (_initialProductApplied || product == null) return;
     _initialProductApplied = true;
     if (!product.isActive) return;
+
+    if (_type == TransactionType.stockOut && product.currentStock <= 0) {
+      final message = 'Stok ${product.name} kosong, tidak dapat dicatat keluar.';
+      if (_inInitState) {
+        _formError = message;
+      } else if (mounted) {
+        setState(() => _formError = message);
+      }
+      return;
+    }
 
     void addInitial() {
       _cachedProducts[product.id] = product;
@@ -113,7 +115,11 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
     });
   }
 
-  void _addProductToCart(Product product) {
+  void _addOrIncrementProduct(Product product) {
+    if (_type == TransactionType.stockOut && product.currentStock <= 0) {
+      _showSnackBar('Stok ${product.name} kosong, tidak dapat dicatat keluar.');
+      return;
+    }
     final currentQty = _cart[product.id];
     if (currentQty != null && _type == TransactionType.stockOut && currentQty >= product.currentStock) {
       _showSnackBar('Stok tidak mencukupi untuk transaksi keluar.');
@@ -127,22 +133,27 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
   }
 
   Future<void> _openPicker() async {
-    final picked = await showProductPickerSheet(context);
+    final picked = await showProductPickerSheet(context, type: _type);
     if (!mounted || picked == null) return;
-    _addProductToCart(picked);
+    _addOrIncrementProduct(picked);
   }
 
-  Future<void> _scanBarcode() async {
+  Future<void> _scanAndAdd() async {
     final code = await context.push<String>('${AppRoutes.scan}?mode=pick');
     if (!mounted || code == null || code.trim().isEmpty) return;
 
-    final product = await ref.read(productRepositoryProvider).findByBarcode(code.trim());
-    if (!mounted) return;
-    if (product == null) {
-      _showSnackBar('Barcode tidak ditemukan.');
-      return;
+    try {
+      final product = await ref.read(productRepositoryProvider).findByBarcode(code.trim());
+      if (!mounted) return;
+      if (product == null) {
+        _showSnackBar('Barcode tidak ditemukan.');
+        return;
+      }
+      _addOrIncrementProduct(product);
+    } on Object catch (error) {
+      if (!mounted) return;
+      _showSnackBar(messageOf(error));
     }
-    _addProductToCart(product);
   }
 
   void _decrement(String productId) {
@@ -218,32 +229,19 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
       if (!mounted) return;
       _showSnackBar('Transaksi ${tx.number} tersimpan.');
       context.pushReplacement(AppRoutes.transaction(tx.id));
-    } on AppException catch (e) {
-      if (mounted) setState(() => _formError = messageOf(e));
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => _formError = messageOf(e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
-  void _back(BuildContext context) => context.canPop() ? context.pop() : context.go(AppRoutes.home);
-
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(sessionProvider).value;
-    final transactions = ref.watch(_txPreviewListProvider).value ?? const <StockTransaction>[];
-    final activeProducts = ref.watch(_activeProductsProvider).value ?? const <Product>[];
+    final nextNumber = ref.watch(_nextTransactionNumberProvider).value;
+    final activeProducts = ref.watch(productListProvider('')).value ?? const <Product>[];
     final liveMap = {for (final p in activeProducts) p.id: p};
-
-    String? previewNumber;
-    final businessCode = session?.businessCode;
-    if (businessCode != null && businessCode.isNotEmpty) {
-      final year = clock.now().year;
-      final prefix = transactionNumberPrefix(businessCode, year);
-      final nextSeq = maxSequence(prefix, transactions.map((t) => t.number)) + 1;
-      previewNumber = '#${formatTransactionNumber(businessCode, year, nextSeq)}';
-    }
+    final previewNumber = nextNumber == null ? null : '#$nextNumber';
 
     final itemCount = _cart.length;
     final submitBase = _type == TransactionType.stockIn ? 'Simpan Barang Masuk' : 'Simpan Barang Keluar';
@@ -251,24 +249,35 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: BackButton(onPressed: () => _back(context)),
-        title: const Text('Catat Transaksi'),
+        leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
+        titleSpacing: 0,
+        title: const Text('Catat Transaksi', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           if (previewNumber != null)
             Padding(
-              padding: const EdgeInsets.only(right: 16),
+              padding: const EdgeInsets.only(right: 12, left: 6),
               child: Center(
-                child: Container(
-                  key: const Key('tx-number-preview'),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceAlt,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: Text(
-                    previewNumber,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 152),
+                  child: Container(
+                    key: const Key('tx-number-preview'),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceAlt,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Text(
+                      previewNumber,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkSoft,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -287,38 +296,61 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: InkWell(
-                        key: const Key('tx-add-item'),
-                        borderRadius: BorderRadius.circular(kRadius),
-                        onTap: _openPicker,
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: kControlHeight),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.centerLeft,
-                          decoration: BoxDecoration(
-                            color: AppColors.white,
+                      child: Semantics(
+                        button: true,
+                        label: 'Tambah barang ke keranjang',
+                        child: Material(
+                          color: AppColors.white,
+                          shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(kRadius),
-                            border: Border.all(color: AppColors.line),
+                            side: const BorderSide(color: AppColors.line),
                           ),
-                          child: const Text(
-                            '+ Tambah barang lain...',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.inkSoft),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('tx-add-item'),
+                            onTap: _openPicker,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: kControlHeight),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 14),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    '+ Tambah barang lain...',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.inkSoft,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Material(
-                      color: _type.color,
-                      borderRadius: BorderRadius.circular(kRadius),
-                      child: InkWell(
-                        key: const Key('tx-scan-item'),
-                        borderRadius: BorderRadius.circular(kRadius),
-                        onTap: _scanBarcode,
-                        child: const SizedBox(
-                          width: kControlHeight,
-                          height: kControlHeight,
-                          child: Icon(Icons.qr_code_scanner, color: AppColors.white, size: 22),
+                    Tooltip(
+                      message: 'Scan barcode barang',
+                      child: Semantics(
+                        button: true,
+                        label: 'Scan barcode barang',
+                        child: Material(
+                          color: _type.color,
+                          borderRadius: BorderRadius.circular(kRadius),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: const Key('tx-scan-item'),
+                            onTap: _scanAndAdd,
+                            child: const SizedBox(
+                              width: kControlHeight,
+                              height: kControlHeight,
+                              child: Icon(Icons.qr_code_scanner, color: AppColors.white, size: 22),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -326,30 +358,11 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (_formError != null) ...[
-                  Container(
-                    key: const Key('tx-form-error'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: AppColors.errorTint, borderRadius: BorderRadius.circular(kRadius)),
-                    child: Text(
-                      _formError!,
-                      style: const TextStyle(color: AppColors.error, fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
+                  FormErrorBanner(key: const Key('tx-form-error'), message: _formError!),
                   const SizedBox(height: 12),
                 ],
                 if (_cart.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(kRadius),
-                      border: Border.all(color: AppColors.line),
-                    ),
-                    child: const Text(
-                      'Belum ada barang di keranjang. Tekan "+ Tambah barang lain..." atau scan barcode.',
-                      style: TextStyle(fontSize: 13, color: AppColors.muted),
-                    ),
-                  )
+                  _EmptyCartCard(onPickProduct: _openPicker, onScanProduct: _scanAndAdd)
                 else
                   for (final entry in _cart.entries) ...[
                     if (_resolveProduct(entry.key, liveMap) case final product?) ...[
@@ -365,7 +378,7 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                       const SizedBox(height: 10),
                     ],
                   ],
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 const Text(
                   'Catatan Transaksi (Opsional)',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSoft),
@@ -377,8 +390,10 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                   minLines: 2,
                   maxLines: 3,
                   maxLength: kMaxNotesLength,
-                  maxLengthEnforcement: MaxLengthEnforcement.none,
-                  decoration: const InputDecoration(hintText: 'Contoh: Penjualan harian toko tunai'),
+                  decoration: const InputDecoration(
+                    hintText: 'Contoh: Penjualan harian toko tunai',
+                    counterStyle: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
                 ),
               ],
             ),
@@ -401,9 +416,76 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
                       )
-                    : Text(submitLabel),
+                    : Text(submitLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyCartCard extends StatelessWidget {
+  const _EmptyCartCard({required this.onPickProduct, required this.onScanProduct});
+
+  final VoidCallback onPickProduct;
+  final VoidCallback onScanProduct;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('cart-empty'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(kRadius),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.inventory_2_outlined, size: 28, color: AppColors.muted),
+          const SizedBox(height: 8),
+          const Text(
+            'Belum ada barang di keranjang',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Pilih dari daftar produk atau scan barcode untuk mulai mencatat.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('cart-empty-add'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, kMinTouchTarget),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  foregroundColor: AppColors.ink,
+                ),
+                onPressed: onPickProduct,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Tambah barang'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('cart-empty-scan'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, kMinTouchTarget),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  foregroundColor: AppColors.ink,
+                ),
+                onPressed: onScanProduct,
+                icon: const Icon(Icons.qr_code_scanner, size: 18),
+                label: const Text('Scan'),
+              ),
+            ],
           ),
         ],
       ),
@@ -422,20 +504,34 @@ class _TypeSegmentedToggle extends StatelessWidget {
     Widget tab(Key key, String label, TransactionType value) {
       final active = selected == value;
       return Expanded(
-        child: InkWell(
-          key: key,
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => onChanged(value),
-          child: Container(
-            alignment: Alignment.center,
-            constraints: const BoxConstraints(minHeight: kMinTouchTarget),
-            decoration: BoxDecoration(color: active ? value.color : null, borderRadius: BorderRadius.circular(10)),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: active ? AppColors.white : AppColors.inkSoft,
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: label,
+          child: Material(
+            color: active ? value.color : AppColors.surfaceAlt,
+            borderRadius: BorderRadius.circular(10),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: key,
+              onTap: () => onChanged(value),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Center(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: active ? AppColors.white : AppColors.inkSoft,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -445,10 +541,15 @@ class _TypeSegmentedToggle extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(kRadius)),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(kRadius),
+        border: Border.all(color: AppColors.line),
+      ),
       child: Row(
         children: [
           tab(const Key('tx-type-in'), 'Barang Masuk', TransactionType.stockIn),
+          const SizedBox(width: 4),
           tab(const Key('tx-type-out'), 'Barang Keluar', TransactionType.stockOut),
         ],
       ),
@@ -474,10 +575,83 @@ class _CartItemCard extends StatelessWidget {
   final VoidCallback onIncrement;
   final VoidCallback onEditQuantity;
 
-  static String _initials(String name) {
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return '?';
-    return words.take(2).map((w) => w[0].toUpperCase()).join();
+  Widget _buildStepper({required bool insufficient, required bool atOutLimit}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: 'Kurangi jumlah ${product.name}',
+          child: InkWell(
+            key: Key('cart-dec-${product.id}'),
+            borderRadius: BorderRadius.circular(22),
+            onTap: onDecrement,
+            child: SizedBox(
+              width: kMinTouchTarget,
+              height: kMinTouchTarget,
+              child: Center(
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: const BoxDecoration(color: AppColors.surfaceAlt, shape: BoxShape.circle),
+                  child: const Icon(Icons.remove, size: 16, color: AppColors.inkSoft),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: 'Ubah jumlah ${product.name}, saat ini $quantity ${product.unit}',
+          child: InkWell(
+            key: Key('cart-qty-${product.id}'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: onEditQuantity,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    '$quantity',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: insufficient ? AppColors.error : AppColors.ink,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Semantics(
+          button: true,
+          label: 'Tambah jumlah ${product.name}',
+          child: InkWell(
+            key: Key('cart-inc-${product.id}'),
+            borderRadius: BorderRadius.circular(22),
+            onTap: onIncrement,
+            child: SizedBox(
+              width: kMinTouchTarget,
+              height: kMinTouchTarget,
+              child: Center(
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: atOutLimit ? AppColors.lineStrong : type.color,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.add, size: 16, color: AppColors.white),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -492,126 +666,135 @@ class _CartItemCard extends StatelessWidget {
     if (type == TransactionType.stockIn) {
       projectedLine = Text(
         'Stok akhir: ${product.currentStock + quantity} ${product.unit}',
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryText),
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primaryText,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
       );
     } else if (!insufficient) {
       projectedLine = Text(
         'Sisa stok: ${product.currentStock - quantity} ${product.unit}',
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.outText),
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.outText,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
       );
     } else {
       projectedLine = Text(
         'Stok tidak mencukupi (tersisa ${product.currentStock})',
         key: Key('cart-stock-error-${product.id}'),
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.error),
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.error,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-      decoration: BoxDecoration(
-        color: AppColors.white,
+    final monogram = ProductMonogram(name: product.name, size: 40, backgroundColor: badgeBg, foregroundColor: badgeFg);
+
+    final stepper = _buildStepper(insufficient: insufficient, atOutLimit: atOutLimit);
+
+    return Material(
+      color: AppColors.white,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(kRadius),
-        border: Border.all(color: insufficient ? AppColors.error : AppColors.line),
+        side: BorderSide(color: insufficient ? AppColors.error : AppColors.line),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(10)),
-            child: Text(
-              _initials(product.name),
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: badgeFg),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  product.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Stok awal: ${product.currentStock} ${product.unit}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-                const SizedBox(height: 2),
-                projectedLine,
-              ],
-            ),
-          ),
-          const SizedBox(width: 4),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                key: Key('cart-dec-${product.id}'),
-                borderRadius: BorderRadius.circular(22),
-                onTap: onDecrement,
-                child: SizedBox(
-                  width: kMinTouchTarget,
-                  height: kMinTouchTarget,
-                  child: Center(
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: const BoxDecoration(color: AppColors.surfaceAlt, shape: BoxShape.circle),
-                      child: const Icon(Icons.remove, size: 16, color: AppColors.inkSoft),
-                    ),
-                  ),
-                ),
-              ),
-              InkWell(
-                key: Key('cart-qty-${product.id}'),
-                borderRadius: BorderRadius.circular(8),
-                onTap: onEditQuantity,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        '$quantity',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: insufficient ? AppColors.error : AppColors.ink,
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isCompactWidth = constraints.maxWidth < 332 || quantity >= 1000;
+
+          if (isCompactWidth) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      monogram,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              product.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Stok awal: ${product.currentStock} ${product.unit}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(child: projectedLine),
+                      const SizedBox(width: 4),
+                      stepper,
+                    ],
+                  ),
+                ],
               ),
-              InkWell(
-                key: Key('cart-inc-${product.id}'),
-                borderRadius: BorderRadius.circular(22),
-                onTap: onIncrement,
-                child: SizedBox(
-                  width: kMinTouchTarget,
-                  height: kMinTouchTarget,
-                  child: Center(
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: atOutLimit ? AppColors.lineStrong : type.color,
-                        shape: BoxShape.circle,
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            child: Row(
+              children: [
+                monogram,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
                       ),
-                      child: const Icon(Icons.add, size: 16, color: AppColors.white),
-                    ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Stok awal: ${product.currentStock} ${product.unit}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      projectedLine,
+                    ],
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
+                const SizedBox(width: 4),
+                stepper,
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -670,22 +853,32 @@ class _QuantityInputDialogState extends State<_QuantityInputDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(helper, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          Text(
+            helper,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted, fontFeatures: [FontFeature.tabularFigures()]),
+          ),
           const SizedBox(height: 10),
           TextField(
             key: const Key('qty-dialog-input'),
             controller: _controller,
             autofocus: true,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
             textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             onSubmitted: (_) => _confirm(),
             decoration: InputDecoration(labelText: 'Jumlah (${p.unit})', errorText: _error),
           ),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Batal')),
+        TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(kMinTouchTarget, kMinTouchTarget)),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
         FilledButton(
           key: const Key('qty-dialog-save'),
           style: FilledButton.styleFrom(

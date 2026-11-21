@@ -37,6 +37,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     setState(() => _query = '');
   }
 
+  Future<void> _triggerSync() async {
+    try {
+      await ref.read(syncRepositoryProvider).syncNow();
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider).value;
@@ -60,7 +71,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onQueryChanged: (value) => setState(() => _query = value),
             onClearSearch: _clearSearch,
             onScanTap: () => context.push(AppRoutes.scan),
-            onSyncTap: () => ref.read(syncRepositoryProvider).syncNow(),
+            onSyncTap: _triggerSync,
             onLogoutTap: () => confirmAndLogout(context, ref),
           ),
           _QuickActionsBar(
@@ -68,7 +79,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onStockIn: () => context.push('${AppRoutes.newTransaction}?type=STOCK_IN'),
             onStockOut: () => context.push('${AppRoutes.newTransaction}?type=STOCK_OUT'),
             onAddProduct: () => context.push(AppRoutes.newProduct),
-            onSync: () => ref.read(syncRepositoryProvider).syncNow(),
+            onSync: _triggerSync,
           ),
           const SyncStatusLine(),
           const Padding(
@@ -104,9 +115,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               error: (error, _) => Center(child: Text(messageOf(error))),
               data: (items) {
                 if (items.isEmpty) {
-                  return _query.trim().isEmpty
-                      ? _EmptyCatalog(onAddProduct: () => context.push(AppRoutes.newProduct))
-                      : _EmptySearchResult(query: _query.trim(), onReset: _clearSearch);
+                  if (_query.trim().isNotEmpty) {
+                    return _EmptySearchResult(query: _query.trim(), onReset: _clearSearch);
+                  }
+                  if (syncSummary != null && !syncSummary.initialPullDone) {
+                    return _InitialPullState(
+                      isSyncing: syncSummary.isSyncing,
+                      isOffline: syncSummary.isOffline,
+                      onRetry: _triggerSync,
+                    );
+                  }
+                  return _EmptyCatalog(onAddProduct: () => context.push(AppRoutes.newProduct));
                 }
                 return ListView.separated(
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -160,12 +179,25 @@ class _HomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final horizontalPad = screenWidth < 360 ? 12.0 : 16.0;
     final businessName = session?.businessName ?? 'Toko';
     final businessCode = session?.businessCode;
     final storeLine = businessCode == null ? businessName : '$businessName ($businessCode)';
     final pendingTotal = (syncSummary?.pendingCount ?? 0) + (syncSummary?.failedCount ?? 0);
     final isSyncing = syncSummary?.isSyncing ?? false;
+    final isOffline = syncSummary?.isOffline ?? false;
     final hasFailed = (syncSummary?.failedCount ?? 0) > 0;
+
+    final badgeBg = !isSyncing && isOffline ? AppColors.pendingTint : AppColors.primaryDark;
+    final badgeFg = !isSyncing && isOffline ? AppColors.pendingText : AppColors.white;
+    final badgeText = isSyncing
+        ? (pendingTotal > 0 ? '$pendingTotal Sync' : 'Sync')
+        : isOffline
+        ? 'Offline'
+        : pendingTotal > 0
+        ? '$pendingTotal Sync'
+        : 'Synced';
 
     final dotColor = hasFailed
         ? AppColors.error
@@ -175,7 +207,7 @@ class _HomeHeader extends StatelessWidget {
 
     return Container(
       color: AppColors.primary,
-      padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 12, 16, 12),
+      padding: EdgeInsets.fromLTRB(horizontalPad, MediaQuery.paddingOf(context).top + 12, horizontalPad, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -193,32 +225,35 @@ class _HomeHeader extends StatelessWidget {
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: AppColors.white,
+                      isDense: true,
                       hintText: 'Cari barang di $businessName...',
-                      hintStyle: const TextStyle(fontSize: 13, color: AppColors.subtle),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                      prefixIcon: const Icon(Icons.search, color: AppColors.muted, size: 20),
-                      prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: kMinTouchTarget),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (query.isNotEmpty)
-                            IconButton(
+                      hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                      prefixIcon: const Padding(
+                        padding: EdgeInsets.only(left: 10, right: 4),
+                        child: Icon(Icons.search, color: AppColors.muted, size: 18),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: kMinTouchTarget),
+                      suffixIcon: query.isNotEmpty
+                          ? IconButton(
                               key: const Key('home-search-clear'),
                               tooltip: 'Hapus pencarian',
                               onPressed: onClearSearch,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
                               icon: const Icon(Icons.close, color: AppColors.muted, size: 18),
+                            )
+                          : IconButton(
+                              key: const Key('home-search-scan'),
+                              tooltip: 'Scan barcode',
+                              onPressed: onScanTap,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                              icon: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 20),
                             ),
-                          IconButton(
-                            key: const Key('home-search-scan'),
-                            tooltip: 'Scan barcode',
-                            onPressed: onScanTap,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                            icon: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 20),
-                          ),
-                        ],
+                      suffixIconConstraints: const BoxConstraints(
+                        minWidth: kMinTouchTarget,
+                        minHeight: kMinTouchTarget,
                       ),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                       enabledBorder: OutlineInputBorder(
@@ -234,38 +269,44 @@ class _HomeHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Material(
-                color: AppColors.primaryDark,
-                borderRadius: BorderRadius.circular(22),
-                child: InkWell(
-                  key: const Key('home-sync-badge'),
+              Semantics(
+                button: true,
+                label: 'Status sinkronisasi: $badgeText',
+                child: Material(
+                  color: badgeBg,
                   borderRadius: BorderRadius.circular(22),
-                  onTap: isSyncing ? null : onSyncTap,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isSyncing)
-                            const SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                            )
-                          else
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                  child: InkWell(
+                    key: const Key('home-sync-badge'),
+                    borderRadius: BorderRadius.circular(22),
+                    onTap: isSyncing ? null : onSyncTap,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isSyncing)
+                              const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                              )
+                            else if (isOffline)
+                              const Icon(Icons.cloud_off_outlined, size: 14, color: AppColors.pendingText)
+                            else
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                              ),
+                            const SizedBox(width: 5),
+                            Text(
+                              badgeText,
+                              style: TextStyle(color: badgeFg, fontSize: 12, fontWeight: FontWeight.w700),
                             ),
-                          const SizedBox(width: 6),
-                          Text(
-                            pendingTotal > 0 ? '$pendingTotal Sync' : 'Synced',
-                            style: const TextStyle(color: AppColors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -289,7 +330,14 @@ class _HomeHeader extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       '$productCount Produk • $totalUnits Total Unit',
-                      style: const TextStyle(color: AppColors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -369,7 +417,7 @@ class _QuickActionsBar extends StatelessWidget {
                   child: _QuickActionButton(
                     key: const Key('quick-add-product'),
                     icon: Icons.add,
-                    color: const Color(0xFF0284C7),
+                    color: AppColors.primaryText,
                     label: 'Produk+',
                     onTap: onAddProduct,
                   ),
@@ -378,7 +426,7 @@ class _QuickActionsBar extends StatelessWidget {
                   child: _QuickActionButton(
                     key: const Key('quick-sync'),
                     icon: Icons.sync,
-                    color: const Color(0xFF7C3AED),
+                    color: AppColors.inkSoft,
                     label: 'Sync',
                     loading: isSyncing,
                     onTap: isSyncing ? null : onSync,
@@ -411,38 +459,102 @@ class _QuickActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(kRadius),
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                child: loading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                      )
-                    : Icon(icon, color: AppColors.white, size: 20),
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(kRadius),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  child: loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                        )
+                      : Icon(icon, color: AppColors.white, size: 20),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InitialPullState extends StatelessWidget {
+  const _InitialPullState({required this.isSyncing, required this.isOffline, required this.onRetry});
+
+  final bool isSyncing;
+  final bool isOffline;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          key: const Key('catalog-initial-pull'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isSyncing) ...[
+              const CircularProgressIndicator(color: AppColors.primary),
+              const SizedBox(height: 16),
+              const Text(
+                'Menyelaraskan data toko...',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Mengunduh daftar produk agar stok tetap bisa diakses secara offline.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: AppColors.muted),
+              ),
+            ] else ...[
+              Icon(isOffline ? Icons.cloud_off_outlined : Icons.cloud_sync_outlined, size: 40, color: AppColors.muted),
+              const SizedBox(height: 12),
+              const Text(
+                'Data toko belum tersinkron',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
               ),
               const SizedBox(height: 6),
               Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
+                isOffline
+                    ? 'Hubungkan ke internet lalu ketuk Coba lagi untuk mengunduh data toko.'
+                    : 'Ketuk Coba lagi untuk mengambil daftar produk dari server.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('catalog-initial-pull-retry'),
+                onPressed: onRetry,
+                child: const Text('Coba lagi'),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );

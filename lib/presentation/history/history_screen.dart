@@ -34,14 +34,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           const SyncStatusLine(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: _FilterBar(selected: _filter, onChanged: (type) => setState(() => _filter = type)),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _FilterBar(selected: _filter, onChanged: (type) => setState(() => _filter = type)),
+            ),
           ),
           Expanded(
             child: transactions.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Center(child: Text(messageOf(error))),
               data: (items) => items.isEmpty
-                  ? const _EmptyHistory()
+                  ? _EmptyHistory(filter: _filter)
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       itemCount: items.length,
@@ -79,6 +82,7 @@ class _FilterBar extends StatelessWidget {
         selectedColor: AppColors.primary,
         backgroundColor: AppColors.white,
         side: BorderSide(color: isSelected ? AppColors.primary : AppColors.line),
+        shape: const StadiumBorder(),
         labelStyle: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
@@ -89,6 +93,7 @@ class _FilterBar extends StatelessWidget {
 
     return Wrap(
       spacing: 8,
+      runSpacing: 6,
       children: [
         pill(const Key('filter-all'), 'Semua', null),
         pill(const Key('filter-in'), 'Masuk (IN)', TransactionType.stockIn),
@@ -104,30 +109,73 @@ class _SyncNowButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final syncing = ref.watch(syncSummaryProvider).value?.isSyncing ?? false;
-    return OutlinedButton(
-      key: const Key('sync-now'),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, kMinTouchTarget),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+    return Center(
+      child: OutlinedButton(
+        key: const Key('sync-now'),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: AppColors.primarySoft,
+          foregroundColor: AppColors.primaryText,
+          disabledBackgroundColor: AppColors.primarySoft,
+          disabledForegroundColor: AppColors.primaryText,
+          side: const BorderSide(color: AppColors.primaryLine),
+          shape: const StadiumBorder(),
+          minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        ),
+        onPressed: syncing
+            ? null
+            : () async {
+                try {
+                  await ref.read(syncRepositoryProvider).syncNow();
+                } on Object catch (e) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.maybeOf(context)
+                    ?..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+                }
+              },
+        child: syncing
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryText),
+              )
+            : const Text('Sync Now'),
       ),
-      onPressed: syncing ? null : () => ref.read(syncRepositoryProvider).syncNow(),
-      child: syncing
-          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Text('Sync Now'),
     );
   }
 }
 
 class _EmptyHistory extends StatelessWidget {
-  const _EmptyHistory();
+  const _EmptyHistory({required this.filter});
+
+  final TransactionType? filter;
+
+  String get _message => switch (filter) {
+    TransactionType.stockIn => 'Belum ada transaksi masuk.',
+    TransactionType.stockOut => 'Belum ada transaksi keluar.',
+    null => 'Belum ada transaksi.',
+  };
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Text(
-        'Belum ada transaksi.',
-        key: const Key('history-empty'),
-        style: Theme.of(context).textTheme.bodySmall,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.receipt_long_outlined, size: 36, color: AppColors.subtle),
+            const SizedBox(height: 10),
+            Text(
+              _message,
+              key: const Key('history-empty'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted),
+            ),
+          ],
+        ),
       ),
     );
   }

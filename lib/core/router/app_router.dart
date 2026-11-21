@@ -14,7 +14,7 @@ import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
 import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
-/// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 07).
+/// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 08).
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String login = '/login';

@@ -12,13 +12,12 @@ import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/validation/product_input_validator.dart';
+import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
+import 'package:stokflow/presentation/shared/back_navigation.dart';
+import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
-
-/// Stream lokal untuk satu produk agar Layar 07 berdiri sendiri tanpa bergantung pada provider lain.
-final _productDetailProvider = StreamProvider.autoDispose.family<Product?, String>(
-  (ref, id) => ref.watch(productRepositoryProvider).watchProduct(id),
-);
 
 /// Layar 07: Detail, Edit & Arsip Produk (FR-08).
 /// Stok hanya baca di layar ini (perubahan stok hanya melalui transaksi masuk/keluar).
@@ -71,8 +70,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     _sellingPrice.text = formatRupiahInput(product.sellingPrice);
   }
 
-  void _back(BuildContext context) => context.canPop() ? context.pop() : context.go(AppRoutes.home);
-
   void _clearFieldError(String field) {
     if (!_fieldErrors.containsKey(field) && _formError == null) return;
     setState(() {
@@ -89,6 +86,17 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
       _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('skuBarcode');
       _formError = null;
     });
+  }
+
+  Future<void> _retryFailedSync() async {
+    try {
+      await ref.read(syncRepositoryProvider).retryFailed();
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
   }
 
   Future<void> _update() async {
@@ -130,16 +138,32 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     try {
       final updated = await ref.read(productRepositoryProvider).update(widget.productId, input);
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Perubahan produk disimpan.')));
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Perubahan produk disimpan.'), behavior: SnackBarBehavior.floating),
+        );
       if (context.canPop()) context.pop(updated);
+    } on DuplicateBarcodeException catch (e) {
+      if (mounted) {
+        final message = messageOf(e);
+        setState(() {
+          _fieldErrors = {'skuBarcode': message};
+          _formError = message;
+        });
+      }
     } on ValidationException catch (e) {
       if (mounted) {
         setState(() {
           _fieldErrors = e.fieldErrors;
-          _formError = messageOf(e);
+          _formError = e.fieldErrors.isEmpty ? messageOf(e) : null;
         });
       }
     } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _formError = messageOf(e));
+      }
+    } on Object catch (e) {
       if (mounted) {
         setState(() => _formError = messageOf(e));
       }
@@ -188,6 +212,10 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
       if (mounted) {
         setState(() => _formError = messageOf(e));
       }
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() => _formError = messageOf(e));
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -195,17 +223,22 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final asyncProduct = ref.watch(_productDetailProvider(widget.productId));
+    final asyncProduct = ref.watch(productDetailProvider(widget.productId));
+    final loadedProduct = asyncProduct.value;
+    final headerArchived = loadedProduct?.status == ProductStatus.archived;
 
     return Scaffold(
       appBar: AppBar(
-        leading: BackButton(onPressed: () => _back(context)),
+        leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         title: const Text('Detail Produk'),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Center(child: ProductAppBarBadge(label: 'Mode Edit')),
-          ),
+        actions: [
+          if (loadedProduct != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: ProductAppBarBadge(label: headerArchived ? 'Diarsipkan' : 'Mode Edit', muted: headerArchived),
+              ),
+            ),
         ],
       ),
       body: asyncProduct.when(
@@ -231,19 +264,38 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               _ProductSummaryCard(product: product),
+              if (product.syncStatus == SyncStatus.failed) ...[
+                const SizedBox(height: 12),
+                _ProductSyncErrorCard(errorCode: product.syncErrorCode, onRetry: _retryFailedSync),
+              ],
               if (isArchived) ...[
                 const SizedBox(height: 12),
                 Container(
                   key: const Key('product-archived-notice'),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: AppColors.pendingTint, borderRadius: BorderRadius.circular(kRadius)),
-                  child: const Text(
-                    'Produk sudah diarsipkan (hanya baca).',
-                    style: TextStyle(color: AppColors.pendingText, fontSize: 13, fontWeight: FontWeight.w600),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.pendingTint,
+                    borderRadius: BorderRadius.circular(kRadius),
+                    border: Border.all(color: AppColors.pending.withValues(alpha: 0.4)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.inventory_2_outlined, color: AppColors.pendingText, size: 18),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Produk sudah diarsipkan (hanya baca).',
+                          style: TextStyle(color: AppColors.pendingText, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-              if (_formError != null) ...[const SizedBox(height: 12), ProductFormErrorBanner(message: _formError!)],
+              if (_formError != null) ...[
+                const SizedBox(height: 12),
+                FormErrorBanner(key: const Key('product-form-error'), message: _formError!),
+              ],
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
@@ -364,6 +416,66 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   }
 }
 
+class _ProductSyncErrorCard extends StatelessWidget {
+  const _ProductSyncErrorCard({required this.errorCode, required this.onRetry});
+
+  final String? errorCode;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const Key('product-sync-error'),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.errorTint,
+          borderRadius: BorderRadius.circular(kRadius),
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.28)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Ditolak server: ${syncErrorMessage(errorCode)}',
+                    style: const TextStyle(
+                      color: AppColors.error,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            FilledButton(
+              key: const Key('product-sync-retry'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(kMinTouchTarget),
+                backgroundColor: AppColors.error,
+                foregroundColor: AppColors.white,
+              ),
+              onPressed: onRetry,
+              child: const Text('Coba lagi'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _ProductSummaryCard extends StatelessWidget {
   const _ProductSummaryCard({required this.product});
 
@@ -386,19 +498,7 @@ class _ProductSummaryCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: isArchived ? AppColors.muted : AppColors.primary,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  productMonogram(product.name),
-                  style: const TextStyle(color: AppColors.white, fontSize: 13, fontWeight: FontWeight.w800),
-                ),
-              ),
+              ProductMonogram(name: product.name, backgroundColor: isArchived ? AppColors.muted : AppColors.primary),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -413,6 +513,8 @@ class _ProductSummaryCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       'SKU: ${product.skuBarcode ?? '-'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                     const SizedBox(height: 6),
@@ -454,6 +556,7 @@ class _ProductSummaryCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         color: isArchived ? AppColors.inkSoft : AppColors.primaryText,
                       ),
                     ),

@@ -34,70 +34,92 @@ int? parseStockInput(String raw) {
   return int.tryParse(trimmed);
 }
 
-/// Monogram 1-2 huruf kapital untuk badge produk di header detail.
-String productMonogram(String name) {
-  final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-  if (words.isEmpty) return '?';
-  return words.take(2).map((w) => w[0].toUpperCase()).join();
-}
-
-/// Formatter input angka Rupiah dengan pemisah ribuan titik (`14500` -> `14.500`).
+/// Formatter input angka Rupiah dengan pemisah ribuan titik (`14500` -> `14.500`),
+/// batas aman 9 digit (`<= 999.999.999`), serta menjaga posisi kursor relatif terhadap digit
+/// ketika mengedit di tengah angka.
 class RupiahInputFormatter extends TextInputFormatter {
   const RupiahInputFormatter();
 
-  static const int _maxDigits = 12;
+  static const int maxDigits = 9;
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final digitsOnly = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digitsOnly.isEmpty) return TextEditingValue.empty;
+    final oldDigits = oldValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final rawDigits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (rawDigits.isEmpty) return TextEditingValue.empty;
 
-    final limited = digitsOnly.length > _maxDigits ? digitsOnly.substring(0, _maxDigits) : digitsOnly;
+    if (rawDigits.length > maxDigits && oldDigits.length >= maxDigits && rawDigits.length > oldDigits.length) {
+      return oldValue;
+    }
+
+    final limited = rawDigits.length > maxDigits ? rawDigits.substring(0, maxDigits) : rawDigits;
     final parsed = int.tryParse(limited);
     if (parsed == null) return oldValue;
 
     final formatted = formatRupiahInput(parsed);
+    final offset = _computeCursorOffset(newValue: newValue, limited: limited, parsed: parsed, formatted: formatted);
     return TextEditingValue(
       text: formatted,
-      selection: TextSelection.collapsed(offset: formatted.length),
+      selection: TextSelection.collapsed(offset: offset),
     );
+  }
+
+  static int _computeCursorOffset({
+    required TextEditingValue newValue,
+    required String limited,
+    required int parsed,
+    required String formatted,
+  }) {
+    final extent = newValue.selection.extentOffset;
+    if (!newValue.selection.isValid || extent < 0) return formatted.length;
+
+    final clampedExtent = extent.clamp(0, newValue.text.length);
+    var rawDigitsBeforeCursor = 0;
+    for (var i = 0; i < clampedExtent; i++) {
+      final code = newValue.text.codeUnitAt(i);
+      if (code >= 0x30 && code <= 0x39) rawDigitsBeforeCursor++;
+    }
+
+    final normalizedDigits = parsed.toString();
+    final strippedLeadingZeros = limited.length - normalizedDigits.length;
+    final targetDigits = (rawDigitsBeforeCursor - strippedLeadingZeros).clamp(0, normalizedDigits.length);
+    if (targetDigits == 0) return 0;
+
+    var seenDigits = 0;
+    for (var i = 0; i < formatted.length; i++) {
+      final code = formatted.codeUnitAt(i);
+      if (code >= 0x30 && code <= 0x39) {
+        seenDigits++;
+        if (seenDigits == targetDigits) return i + 1;
+      }
+    }
+    return formatted.length;
   }
 }
 
-/// Badge status tipis di sisi kanan AppBar (`Baru`, `Mode Edit`).
+/// Badge status tipis di sisi kanan AppBar (`Baru`, `Mode Edit`, `Diarsipkan`).
 class ProductAppBarBadge extends StatelessWidget {
-  const ProductAppBarBadge({required this.label, super.key});
+  const ProductAppBarBadge({required this.label, this.muted = false, super.key});
 
   final String label;
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(color: AppColors.primaryTint, borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(
+        color: muted ? AppColors.surfaceAlt : AppColors.primaryTint,
+        borderRadius: BorderRadius.circular(20),
+        border: muted ? Border.all(color: AppColors.line) : null,
+      ),
       child: Text(
         label,
-        style: const TextStyle(color: AppColors.primaryText, fontSize: 12, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-}
-
-/// Banner error form inline (kesalahan bisnis/validasi server/duplikat barcode).
-class ProductFormErrorBanner extends StatelessWidget {
-  const ProductFormErrorBanner({required this.message, super.key});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const Key('product-form-error'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: AppColors.errorTint, borderRadius: BorderRadius.circular(kRadius)),
-      child: Text(
-        message,
-        style: const TextStyle(color: AppColors.error, fontSize: 13, fontWeight: FontWeight.w600),
+        style: TextStyle(
+          color: muted ? AppColors.inkSoft : AppColors.primaryText,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
@@ -157,6 +179,7 @@ class ProductTextField extends StatelessWidget {
       borderRadius: BorderRadius.circular(kRadius),
       borderSide: const BorderSide(color: AppColors.primaryLine),
     );
+    final isNumeric = keyboardType == TextInputType.number;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,6 +200,7 @@ class ProductTextField extends StatelessWidget {
           style: TextStyle(
             fontSize: 15,
             fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+            fontFeatures: isNumeric ? const [FontFeature.tabularFigures()] : null,
             color: !enabled
                 ? AppColors.muted
                 : highlight
@@ -196,6 +220,7 @@ class ProductTextField extends StatelessWidget {
                   : AppColors.inkSoft,
             ),
             errorText: error,
+            errorMaxLines: 2,
             fillColor: !enabled
                 ? AppColors.surfaceAlt
                 : highlight
@@ -250,6 +275,7 @@ class ProductBarcodeField extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: 'Contoh: 8992761134011',
                   errorText: error,
+                  errorMaxLines: 2,
                   fillColor: enabled ? AppColors.white : AppColors.surfaceAlt,
                 ),
               ),

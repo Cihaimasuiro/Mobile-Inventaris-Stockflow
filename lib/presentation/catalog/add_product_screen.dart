@@ -11,6 +11,8 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/validation/product_input_validator.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
+import 'package:stokflow/presentation/shared/back_navigation.dart';
+import 'package:stokflow/presentation/shared/form_error_banner.dart';
 
 /// Layar 03: Form Tambah Produk (FR-04 sampai FR-07).
 /// Menyimpan master produk ke database lokal dengan status sinkronisasi PENDING.
@@ -26,7 +28,7 @@ class AddProductScreen extends ConsumerStatefulWidget {
 class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   late final TextEditingController _barcode;
   final _name = TextEditingController();
-  final _initialStock = TextEditingController(text: '0');
+  final _initialStock = TextEditingController();
   final _costPrice = TextEditingController();
   final _sellingPrice = TextEditingController();
 
@@ -49,8 +51,6 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     super.dispose();
   }
 
-  void _back(BuildContext context) => context.canPop() ? context.pop() : context.go(AppRoutes.home);
-
   void _clearFieldError(String field) {
     if (!_fieldErrors.containsKey(field) && _formError == null) return;
     setState(() {
@@ -71,7 +71,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
   Future<void> _submit() async {
     final stockText = _initialStock.text.trim();
-    final parsedStock = parseStockInput(stockText);
+    final parsedStock = stockText.isEmpty ? 0 : parseStockInput(stockText);
     final costText = _costPrice.text.trim();
     final parsedCost = costText.isEmpty ? 0 : parseRupiahInput(costText);
     final sellText = _sellingPrice.text.trim();
@@ -86,8 +86,8 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     );
 
     final errors = validateProductInput(input, initialStock: parsedStock ?? 0);
-    if (stockText.isEmpty || parsedStock == null) {
-      errors['initialStock'] = 'Stok awal wajib diisi berupa angka.';
+    if (stockText.isNotEmpty && parsedStock == null) {
+      errors['initialStock'] = 'Stok awal harus berupa angka.';
     }
     if (costText.isNotEmpty && parsedCost == null) {
       errors['costPrice'] = 'Harga modal harus berupa angka.';
@@ -113,19 +113,36 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     try {
       final created = await ref.read(productRepositoryProvider).create(input, initialStock: parsedStock!);
       if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Produk berhasil ditambahkan.'), behavior: SnackBarBehavior.floating),
+        );
       if (context.canPop()) {
         context.pop(created);
       } else {
         context.go(AppRoutes.home);
       }
+    } on DuplicateBarcodeException catch (e) {
+      if (mounted) {
+        final message = messageOf(e);
+        setState(() {
+          _fieldErrors = {'skuBarcode': message};
+          _formError = message;
+        });
+      }
     } on ValidationException catch (e) {
       if (mounted) {
         setState(() {
           _fieldErrors = e.fieldErrors;
-          _formError = messageOf(e);
+          _formError = e.fieldErrors.isEmpty ? messageOf(e) : null;
         });
       }
     } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _formError = messageOf(e));
+      }
+    } on Object catch (e) {
       if (mounted) {
         setState(() => _formError = messageOf(e));
       }
@@ -139,7 +156,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     final enabled = !_submitting;
     return Scaffold(
       appBar: AppBar(
-        leading: BackButton(onPressed: () => _back(context)),
+        leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         title: const Text('Tambah Produk'),
         actions: const [
           Padding(
@@ -152,7 +169,10 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
-          if (_formError != null) ...[ProductFormErrorBanner(message: _formError!), const SizedBox(height: 12)],
+          if (_formError != null) ...[
+            FormErrorBanner(key: const Key('product-form-error'), message: _formError!),
+            const SizedBox(height: 12),
+          ],
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -216,7 +236,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
                         enabled: enabled,
                         keyboardType: TextInputType.number,
                         textInputAction: TextInputAction.next,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
                         onChanged: (_) => _clearFieldError('initialStock'),
                       ),
                     ),

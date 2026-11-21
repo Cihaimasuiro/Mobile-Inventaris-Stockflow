@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/presentation/history/transaction_tile.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 
@@ -62,12 +62,21 @@ void main() {
     expect(find.byType(TransactionTile), findsNWidgets(5));
   });
 
-  testWidgets('belum ada transaksi: tampil keadaan kosong', (tester) async {
+  testWidgets('belum ada transaksi: tampil pesan kosong sesuai filter aktif', (tester) async {
     final h = await pumpApp(tester, seeded: false);
     await h.openHistory();
 
     expect(find.byKey(const Key('history-empty')), findsOneWidget);
+    expect(find.text('Belum ada transaksi.'), findsOneWidget);
     expect(find.byType(TransactionTile), findsNothing);
+
+    await tester.tap(find.byKey(const Key('filter-in')));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada transaksi masuk.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('filter-out')));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada transaksi keluar.'), findsOneWidget);
   });
 
   group('indikator sinkronisasi', () {
@@ -116,9 +125,10 @@ void main() {
     expect(find.byKey(const Key('detail-number')), findsOneWidget);
   });
 
-  testWidgets('tombol Scan di navigasi bawah membuka layar scanner', (tester) async {
+  testWidgets('tombol Scan di navigasi bawah menampilkan label Scan dan membuka layar scanner', (tester) async {
     await pumpApp(tester);
 
+    expect(find.text('Scan'), findsOneWidget);
     await tester.tap(find.byKey(const Key('nav-scan')));
     await tester.pumpAndSettle();
 

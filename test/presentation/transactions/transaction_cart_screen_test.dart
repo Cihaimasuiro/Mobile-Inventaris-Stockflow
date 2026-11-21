@@ -17,7 +17,9 @@ import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
+import 'package:stokflow/domain/repositories/product_repository.dart';
 import 'package:stokflow/domain/repositories/transaction_repository.dart';
+import 'package:stokflow/domain/validation/new_transaction_validator.dart';
 import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
 import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
@@ -45,7 +47,37 @@ class _FailingCreateTransactionRepository implements TransactionRepository {
   Stream<StockTransaction?> watchTransaction(String id) => _inner.watchTransaction(id);
 
   @override
+  Stream<String> watchNextTransactionNumber() => _inner.watchNextTransactionNumber();
+
+  @override
   Future<StockTransaction> createTransaction(NewTransaction input) async => throw _error;
+}
+
+class _FailingBarcodeProductRepository implements ProductRepository {
+  _FailingBarcodeProductRepository(this._inner, this._error);
+
+  final ProductRepository _inner;
+  final Object _error;
+
+  @override
+  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) =>
+      _inner.watchProducts(query: query, includeArchived: includeArchived);
+
+  @override
+  Stream<Product?> watchProduct(String id) => _inner.watchProduct(id);
+
+  @override
+  Future<Product?> findByBarcode(String barcode) async => throw _error;
+
+  @override
+  Future<Product> create(ProductInput input, {int initialStock = 0}) =>
+      _inner.create(input, initialStock: initialStock);
+
+  @override
+  Future<Product> update(String id, ProductInput input) => _inner.update(id, input);
+
+  @override
+  Future<void> archive(String id) => _inner.archive(id);
 }
 
 Future<_CartHarness> _pumpCart(
@@ -53,13 +85,16 @@ Future<_CartHarness> _pumpCart(
   TransactionType initialType = TransactionType.stockOut,
   String? initialProductId,
   bool seeded = true,
+  Size physicalSize = const Size(1170, 2532),
+  double devicePixelRatio = 3,
+  ProductRepository Function(ProductRepository inner)? wrapProductRepo,
   TransactionRepository Function(TransactionRepository inner)? wrapTransactionRepo,
   String? scanReturnCode,
   Future<void> Function(FakeBackend backend, InMemoryProductRepository products)? beforePump,
 }) async {
   tester.view
-    ..physicalSize = const Size(1170, 2532)
-    ..devicePixelRatio = 3;
+    ..physicalSize = physicalSize
+    ..devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.reset);
 
   final backend = FakeBackend();
@@ -70,14 +105,15 @@ Future<_CartHarness> _pumpCart(
   }
 
   final authRepo = InMemoryAuthRepository(backend);
-  final productRepo = InMemoryProductRepository(backend, backend.requireSession);
+  final baseProductRepo = InMemoryProductRepository(backend, backend.requireSession);
   final baseTxRepo = InMemoryTransactionRepository(backend, backend.requireSession);
   final syncRepo = InMemorySyncRepository(backend, backend.requireSession);
 
   if (beforePump != null) {
-    await beforePump(backend, productRepo);
+    await beforePump(backend, baseProductRepo);
   }
 
+  final productRepo = wrapProductRepo != null ? wrapProductRepo(baseProductRepo) : baseProductRepo;
   final txRepo = wrapTransactionRepo != null ? wrapTransactionRepo(baseTxRepo) : baseTxRepo;
 
   final router = GoRouter(
@@ -124,7 +160,7 @@ Future<_CartHarness> _pumpCart(
   );
   await tester.pumpAndSettle();
 
-  return _CartHarness(backend: backend, products: productRepo, router: router);
+  return _CartHarness(backend: backend, products: baseProductRepo, router: router);
 }
 
 void main() {
@@ -266,6 +302,64 @@ void main() {
       expect(find.text('Stok tidak mencukupi untuk transaksi keluar.'), findsOneWidget);
     });
 
+    testWidgets('produk stok 0 pada mode STOCK_OUT ditandai Stok habis di picker dan ditolak saat dipilih', (
+      tester,
+    ) async {
+      late Product zeroStock;
+      await _pumpCart(
+        tester,
+        seeded: false,
+        initialType: TransactionType.stockOut,
+        beforePump: (_, products) async {
+          zeroStock = await products.create(
+            const ProductInput(name: 'Kerupuk Kaleng', unit: 'pcs', sellingPrice: 5000),
+            initialStock: 0,
+          );
+        },
+      );
+
+      await tester.tap(find.byKey(const Key('tx-add-item')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stok habis'), findsOneWidget);
+      await tester.tap(find.byKey(Key('picker-product-${zeroStock.id}')));
+      await tester.pumpAndSettle();
+
+      // Picker tetap terbuka dengan umpan balik dan item tidak masuk keranjang.
+      expect(find.byKey(const Key('picker-out-of-stock-notice')), findsOneWidget);
+      expect(find.text('Stok Kerupuk Kaleng kosong, tidak dapat dicatat keluar.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('picker-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsNothing);
+    });
+
+    testWidgets('produk stok 0 boleh ditambahkan pada mode STOCK_IN lewat picker dan initialProductId', (tester) async {
+      late Product zeroStock;
+      await _pumpCart(
+        tester,
+        seeded: false,
+        initialType: TransactionType.stockIn,
+        beforePump: (_, products) async {
+          zeroStock = await products.create(
+            const ProductInput(name: 'Kerupuk Kaleng', unit: 'pcs', sellingPrice: 5000),
+            initialStock: 0,
+          );
+        },
+      );
+
+      await tester.tap(find.byKey(const Key('tx-add-item')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stok habis'), findsNothing);
+      expect(find.text('0 pcs'), findsOneWidget);
+      await tester.tap(find.byKey(Key('picker-product-${zeroStock.id}')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
+      expect(find.text('Stok akhir: 1 pcs'), findsOneWidget);
+    });
+
     testWidgets('beralih dari STOCK_IN dengan qty > stok ke STOCK_OUT menampilkan error merah dan blokir simpan', (
       tester,
     ) async {
@@ -333,7 +427,7 @@ void main() {
     });
   });
 
-  group('initialProductId, validasi kosong, dan scan barcode', () {
+  group('initialProductId, validasi input, dan scan barcode', () {
     testWidgets('initialProductId mengisi keranjang otomatis dengan qty 1 dan arsip diabaikan', (tester) async {
       final backend = FakeBackend();
       await seedDemoData(backend);
@@ -409,7 +503,9 @@ void main() {
       expect(find.byKey(Key('cart-item-${archived.id}')), findsNothing);
     });
 
-    testWidgets('initialProductId dengan stok 0 pada STOCK_OUT tetap tampil beserta error stok kurang', (tester) async {
+    testWidgets('initialProductId stok 0 pada STOCK_OUT ditolak dengan feedback, sedangkan di STOCK_IN diterima', (
+      tester,
+    ) async {
       final backend = FakeBackend()..session = kDemoSession;
       final products = InMemoryProductRepository(backend, backend.requireSession);
       final zeroStock = await products.create(
@@ -417,7 +513,7 @@ void main() {
         initialStock: 0,
       );
 
-      final router = GoRouter(
+      final outRouter = GoRouter(
         initialLocation: AppRoutes.newTransaction,
         routes: [
           GoRoute(
@@ -427,7 +523,7 @@ void main() {
           ),
         ],
       );
-      addTearDown(router.dispose);
+      addTearDown(outRouter.dispose);
 
       await tester.pumpWidget(
         ProviderScope(
@@ -439,20 +535,51 @@ void main() {
             ),
             syncRepositoryProvider.overrideWithValue(InMemorySyncRepository(backend, backend.requireSession)),
           ],
-          child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+          child: MaterialApp.router(theme: buildAppTheme(), routerConfig: outRouter),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsNothing);
+      expect(find.byKey(const Key('tx-form-error')), findsOneWidget);
+      expect(find.text('Stok Kerupuk Kaleng kosong, tidak dapat dicatat keluar.'), findsOneWidget);
+
+      // Pada STOCK_IN, produk stok 0 masuk ke keranjang dengan qty 1.
+      final inRouter = GoRouter(
+        initialLocation: AppRoutes.newTransaction,
+        routes: [
+          GoRoute(
+            path: AppRoutes.newTransaction,
+            builder: (_, _) =>
+                TransactionCartScreen(initialType: TransactionType.stockIn, initialProductId: zeroStock.id),
+          ),
+        ],
+      );
+      addTearDown(inRouter.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(InMemoryAuthRepository(backend)),
+            productRepositoryProvider.overrideWithValue(products),
+            transactionRepositoryProvider.overrideWithValue(
+              InMemoryTransactionRepository(backend, backend.requireSession),
+            ),
+            syncRepositoryProvider.overrideWithValue(InMemorySyncRepository(backend, backend.requireSession)),
+          ],
+          child: MaterialApp.router(theme: buildAppTheme(), routerConfig: inRouter),
         ),
       );
       await tester.pumpAndSettle();
 
       expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
-      expect(find.byKey(Key('cart-stock-error-${zeroStock.id}')), findsOneWidget);
-      expect(find.text('Stok tidak mencukupi (tersisa 0)'), findsOneWidget);
+      expect(find.text('Stok akhir: 1 pcs'), findsOneWidget);
     });
 
-    testWidgets('simpan keranjang kosong dan catatan > 500 karakter menampilkan pesan validasi', (tester) async {
-      final h = await _pumpCart(tester);
+    testWidgets('keranjang kosong ditolak; catatan dibatasi 500 karakter; input qty dibatasi 9 digit', (tester) async {
+      final h = await _pumpCart(tester, initialType: TransactionType.stockIn);
 
-      expect(find.text('Simpan Barang Keluar'), findsOneWidget);
+      expect(find.text('Simpan Barang Masuk'), findsOneWidget);
       await tester.tap(find.byKey(const Key('tx-submit')));
       await tester.pumpAndSettle();
 
@@ -460,21 +587,39 @@ void main() {
       expect(banner, findsOneWidget);
       expect(find.descendant(of: banner, matching: find.text('Tambahkan minimal 1 produk.')), findsOneWidget);
 
-      // Tambah produk lalu isi catatan > 500 karakter.
+      // Tambah produk dan uji batas 9 digit pada dialog input jumlah.
       final kopi = h.productByName('Kopi Susu Gula Aren 250ml');
       await tester.tap(find.byKey(const Key('tx-add-item')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('picker-product-${kopi.id}')));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byKey(const Key('tx-notes')), 'a' * 501);
+      await tester.tap(find.byKey(Key('cart-qty-${kopi.id}')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('qty-dialog-input')), '9' * 22);
+      await tester.pump();
+      final qtyField = tester.widget<TextField>(find.byKey(const Key('qty-dialog-input')));
+      expect(qtyField.controller!.text.length, 9);
+      await tester.tap(find.byKey(const Key('qty-dialog-save')));
+      await tester.pumpAndSettle();
+
+      // Isi catatan 600 karakter -> otomatis terpotong rapi di 500 karakter.
+      await tester.enterText(find.byKey(const Key('tx-notes')), 'a' * 600);
+      await tester.pump();
+      final notesField = tester.widget<TextField>(find.byKey(const Key('tx-notes')));
+      expect(notesField.controller!.text.length, kMaxNotesLength);
+      expect(find.text('$kMaxNotesLength/$kMaxNotesLength'), findsOneWidget);
+
       await tester.tap(find.byKey(const Key('tx-submit')));
       await tester.pumpAndSettle();
 
-      expect(find.descendant(of: banner, matching: find.text('Catatan maksimal 500 karakter.')), findsOneWidget);
+      expect(h.backend.transactions.last.notes?.length, kMaxNotesLength);
+      expect(find.text('Detail Transaksi'), findsOneWidget);
     });
 
-    testWidgets('scan barcode valid menambah produk; barcode tidak dikenal menampilkan SnackBar', (tester) async {
+    testWidgets('scan barcode valid menambah produk; tidak dikenal, stok 0, dan error lookup tampil SnackBar', (
+      tester,
+    ) async {
       final h = await _pumpCart(tester, scanReturnCode: '8992753123456');
       final kopi = h.productByName('Kopi Susu Gula Aren 250ml');
 
@@ -494,6 +639,64 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Barcode tidak ditemukan.'), findsOneWidget);
+
+      // Uji barcode produk stok 0 pada STOCK_OUT ditolak dengan SnackBar.
+      await _pumpCart(
+        tester,
+        seeded: false,
+        scanReturnCode: '8990000000099',
+        beforePump: (_, products) async {
+          await products.create(
+            const ProductInput(name: 'Kerupuk Kaleng', unit: 'pcs', sellingPrice: 5000, skuBarcode: '8990000000099'),
+            initialStock: 0,
+          );
+        },
+      );
+      await tester.tap(find.byKey(const Key('tx-scan-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('fake-scan-return')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stok Kerupuk Kaleng kosong, tidak dapat dicatat keluar.'), findsOneWidget);
+
+      // Uji error dari findByBarcode saat scan tampil sebagai SnackBar tanpa crash.
+      await _pumpCart(
+        tester,
+        scanReturnCode: '8992753123456',
+        wrapProductRepo: (inner) =>
+            _FailingBarcodeProductRepository(inner, const UnexpectedException('Database lokal sibuk.')),
+      );
+      await tester.tap(find.byKey(const Key('tx-scan-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('fake-scan-return')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Database lokal sibuk.'), findsOneWidget);
+    });
+
+    testWidgets('tampilan responsif tanpa overflow pada lebar 320dp dengan Semantics stepper lengkap', (tester) async {
+      final h = await _pumpCart(
+        tester,
+        physicalSize: const Size(640, 1136),
+        devicePixelRatio: 2, // 320x568 logical dp
+      );
+      final kopi = h.productByName('Kopi Susu Gula Aren 250ml');
+
+      // Keadaan kosong tampil dengan aksi cepat tanpa overflow.
+      expect(find.byKey(const Key('cart-empty')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('cart-empty-add')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('picker-product-${kopi.id}')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(Key('cart-item-${kopi.id}')), findsOneWidget);
+      expect(find.bySemanticsLabel('Kurangi jumlah ${kopi.name}'), findsOneWidget);
+      expect(find.bySemanticsLabel('Tambah jumlah ${kopi.name}'), findsOneWidget);
+      expect(tester.getSize(find.byKey(Key('cart-dec-${kopi.id}'))).width, greaterThanOrEqualTo(kMinTouchTarget));
+      expect(tester.getSize(find.byKey(Key('cart-inc-${kopi.id}'))).width, greaterThanOrEqualTo(kMinTouchTarget));
+      expect(tester.takeException(), isNull);
     });
   });
 }
