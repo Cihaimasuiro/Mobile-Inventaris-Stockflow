@@ -11,11 +11,33 @@ import '../tables/stock_transactions.dart';
 
 part 'pull_merge_dao.g.dart';
 
+typedef PullApplyResult = ({int skippedProducts, int skippedTransactions});
+
 /// Aturan merge hasil pull (KONTRAK BERSAMA v1, bagian 7.2). Server adalah otoritas untuk data
 /// yang sudah SYNCED; perubahan lokal yang belum terkirim tidak pernah ditimpa.
 @DriftAccessor(tables: [Products, StockTransactions, StockTransactionItems])
 class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixin {
   PullMergeDao(super.attachedDatabase);
+
+  /// Merge atomik untuk hasil pull lengkap (semua halaman):
+  /// 1. Sisipkan/perbarui field master produk (tanpa memfinalisasi stok dulu) agar semua produk
+  ///    dikenal oleh transaksi lintas halaman.
+  /// 2. Terapkan semua transaksi (mengubah transaksi lokal PENDING/FAILED yang sudah diterima
+  ///    server menjadi SYNCED).
+  /// 3. Hitung ulang `current_stock = max(0, serverStock + remainingPendingDelta)` agar transaksi
+  ///    yang baru dikonfirmasi server tidak pernah dihitung dua kali.
+  Future<PullApplyResult> applyPull(
+    String businessId, {
+    required List<PulledProduct> products,
+    required List<PulledTransaction> transactions,
+    required DateTime at,
+    required String Function() newId,
+  }) => transaction(() async {
+    final (:skipped, :serverStocks) = await _upsertProductMasters(businessId, products, at.toUtc());
+    final skippedTransactions = await _applyTransactionsInTx(businessId, transactions, newId: newId);
+    await _reconcileProductStocks(businessId, serverStocks);
+    return (skippedProducts: skipped, skippedTransactions: skippedTransactions);
+  });
 
   /// Mengembalikan jumlah baris yang dilewati (bukan milik bisnis ini).
   ///
@@ -24,15 +46,34 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
   /// - Stok SELALU `stok server + pendingDelta` (tidak kurang dari 0), sehingga stok tidak
   ///   melompat mundur akibat transaksi lokal yang belum terkirim.
   Future<int> applyProducts(String businessId, List<PulledProduct> pulled, DateTime at) => transaction(() async {
+    final (:skipped, :serverStocks) = await _upsertProductMasters(businessId, pulled, at.toUtc());
+    await _reconcileProductStocks(businessId, serverStocks);
+    return skipped;
+  });
+
+  /// Transaksi immutable: yang belum ada disisipkan sebagai SYNCED beserta item; yang sudah ada
+  /// hanya diperbarui nomor dan statusnya. Transaksi yang merujuk produk tak dikenal dilewati.
+  Future<int> applyTransactions(
+    String businessId,
+    List<PulledTransaction> pulled, {
+    required String Function() newId,
+  }) => transaction(() => _applyTransactionsInTx(businessId, pulled, newId: newId));
+
+  Future<({int skipped, Map<String, int> serverStocks})> _upsertProductMasters(
+    String businessId,
+    List<PulledProduct> pulled,
+    DateTime atUtc,
+  ) async {
     var skipped = 0;
+    final serverStocks = <String, int>{};
     for (final p in pulled) {
       final existing = await (select(products)..where((r) => r.id.equals(p.id))).getSingleOrNull();
       if (p.businessId != businessId || (existing != null && existing.businessId != businessId)) {
         skipped++;
         continue;
       }
-      final stock = math.max(0, p.currentStock + await db.syncDao.pendingDelta(businessId, p.id));
-      final scope = update(products)..where((r) => r.id.equals(p.id));
+      serverStocks[p.id] = p.currentStock;
+      final scope = update(products)..where((r) => r.businessId.equals(businessId) & r.id.equals(p.id));
 
       if (existing == null) {
         await into(products).insert(
@@ -43,13 +84,13 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
             unit: p.unit,
             status: p.status,
             syncStatus: SyncStatus.synced,
-            createdAt: p.createdAt,
-            updatedAt: p.updatedAt,
+            createdAt: p.createdAt.toUtc(),
+            updatedAt: p.updatedAt.toUtc(),
             skuBarcode: Value(p.skuBarcode),
             costPrice: Value(p.costPrice),
             sellingPrice: Value(p.sellingPrice),
-            currentStock: Value(stock),
-            lastSyncedAt: Value(at),
+            currentStock: Value(math.max(0, p.currentStock)),
+            lastSyncedAt: Value(atUtc),
           ),
         );
       } else if (existing.syncStatus == SyncStatus.synced) {
@@ -61,27 +102,33 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
             costPrice: Value(p.costPrice),
             sellingPrice: Value(p.sellingPrice),
             status: Value(p.status),
-            currentStock: Value(stock),
-            updatedAt: Value(p.updatedAt),
+            updatedAt: Value(p.updatedAt.toUtc()),
             syncErrorCode: const Value(null),
-            lastSyncedAt: Value(at),
+            lastSyncedAt: Value(atUtc),
           ),
         );
       } else {
         // Server mengenal produk ini, tapi perubahan master lokal belum terkirim.
-        await scope.write(ProductsCompanion(currentStock: Value(stock), lastSyncedAt: Value(at)));
+        await scope.write(ProductsCompanion(lastSyncedAt: Value(atUtc)));
       }
     }
-    return skipped;
-  });
+    return (skipped: skipped, serverStocks: serverStocks);
+  }
 
-  /// Transaksi immutable: yang belum ada disisipkan sebagai SYNCED beserta item; yang sudah ada
-  /// hanya diperbarui nomor dan statusnya. Transaksi yang merujuk produk tak dikenal dilewati.
-  Future<int> applyTransactions(
+  Future<void> _reconcileProductStocks(String businessId, Map<String, int> serverStocks) async {
+    for (final entry in serverStocks.entries) {
+      final stock = math.max(0, entry.value + await db.syncDao.pendingDelta(businessId, entry.key));
+      await (update(products)..where((r) => r.businessId.equals(businessId) & r.id.equals(entry.key))).write(
+        ProductsCompanion(currentStock: Value(stock)),
+      );
+    }
+  }
+
+  Future<int> _applyTransactionsInTx(
     String businessId,
     List<PulledTransaction> pulled, {
     required String Function() newId,
-  }) => transaction(() async {
+  }) async {
     var skipped = 0;
     for (final t in pulled) {
       final existing = await (select(stockTransactions)..where((r) => r.id.equals(t.id))).getSingleOrNull();
@@ -90,7 +137,7 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
         continue;
       }
       if (existing != null) {
-        await (update(stockTransactions)..where((r) => r.id.equals(t.id))).write(
+        await (update(stockTransactions)..where((r) => r.businessId.equals(businessId) & r.id.equals(t.id))).write(
           StockTransactionsCompanion(
             transactionNumber: Value(t.number),
             syncStatus: const Value(SyncStatus.synced),
@@ -103,6 +150,7 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
         skipped++;
         continue;
       }
+      final createdAtUtc = t.createdAt.toUtc();
       await into(stockTransactions).insert(
         StockTransactionsCompanion.insert(
           id: t.id,
@@ -110,10 +158,10 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
           transactionNumber: t.number,
           type: t.type,
           createdBy: t.createdBy,
-          transactionAt: t.transactionAt,
+          transactionAt: t.transactionAt.toUtc(),
           syncStatus: SyncStatus.synced,
-          createdAt: t.createdAt,
-          updatedAt: t.createdAt,
+          createdAt: createdAtUtc,
+          updatedAt: createdAtUtc,
           notes: Value(t.notes),
         ),
       );
@@ -125,14 +173,14 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
             transactionId: t.id,
             productId: item.productId,
             quantity: item.quantity,
-            createdAt: t.createdAt,
+            createdAt: createdAtUtc,
             unitCostSnapshot: Value(item.unitCostSnapshot),
           ),
         );
       }
     }
     return skipped;
-  });
+  }
 
   Future<bool> _allProductsKnown(String businessId, List<PulledItem> items) async {
     for (final item in items) {

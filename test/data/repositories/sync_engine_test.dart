@@ -3,9 +3,40 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/storage/app_database.dart';
+import 'package:stokflow/data/datasources/remote/sync_remote.dart';
+import 'package:stokflow/data/repositories/sync_engine.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 
 import 'fake_sync_server.dart';
+
+class _ScriptedRemote implements SyncRemote {
+  _ScriptedRemote({this.onPushProducts, this.onPushTransactions, this.onPull});
+
+  final Future<List<PushItemResult>> Function(List<ProductPush> products)? onPushProducts;
+  final Future<List<PushItemResult>> Function(List<TransactionPush> transactions)? onPushTransactions;
+  final Future<PullPage> Function(DateTime? since, String? cursor)? onPull;
+
+  int pushTransactionsCalls = 0;
+
+  @override
+  Future<List<PushItemResult>> pushProducts(List<ProductPush> products) async {
+    if (onPushProducts != null) return onPushProducts!(products);
+    return [for (final p in products) PushItemResult.ok(p.id)];
+  }
+
+  @override
+  Future<List<PushItemResult>> pushTransactions(List<TransactionPush> transactions) async {
+    pushTransactionsCalls++;
+    if (onPushTransactions != null) return onPushTransactions!(transactions);
+    return [for (final t in transactions) PushItemResult.ok(t.id, serverNumber: t.number)];
+  }
+
+  @override
+  Future<PullPage> pull({DateTime? since, String? cursor}) async {
+    if (onPull != null) return onPull!(since, cursor);
+    return PullPage(serverTime: clock.now().toUtc());
+  }
+}
 
 void main() {
   late FakeSyncServer server;
@@ -244,6 +275,234 @@ void main() {
 
         await a.engine.run();
         expect(await a.stock(p), 5);
+      });
+    });
+
+    test('multi-page pull: transaksi di halaman 1 yang merujuk produk di halaman 2 tidak hilang', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        final t = clock.now().toUtc();
+        final remote = _ScriptedRemote(
+          onPull: (since, cursor) async {
+            if (cursor == null) {
+              return PullPage(
+                serverTime: t,
+                hasMore: true,
+                nextCursor: 'page-2',
+                products: [
+                  PulledProduct(
+                    id: 'p1',
+                    businessId: 'biz-a',
+                    name: 'Produk 1',
+                    unit: 'pcs',
+                    costPrice: 100,
+                    sellingPrice: 200,
+                    currentStock: 5,
+                    status: ProductStatus.active,
+                    createdAt: t,
+                    updatedAt: t,
+                  ),
+                ],
+                transactions: [
+                  PulledTransaction(
+                    id: 'tx-for-p2',
+                    businessId: 'biz-a',
+                    number: 'TMJ01-2026-000001',
+                    type: TransactionType.stockIn,
+                    createdBy: 'srv',
+                    transactionAt: t,
+                    createdAt: t,
+                    items: const [PulledItem(id: 'i1', productId: 'p2', quantity: 4, unitCostSnapshot: 300)],
+                  ),
+                ],
+              );
+            }
+            return PullPage(
+              serverTime: t,
+              hasMore: false,
+              products: [
+                PulledProduct(
+                  id: 'p2',
+                  businessId: 'biz-a',
+                  name: 'Produk 2',
+                  unit: 'pcs',
+                  costPrice: 300,
+                  sellingPrice: 500,
+                  currentStock: 14,
+                  status: ProductStatus.active,
+                  createdAt: t,
+                  updatedAt: t,
+                ),
+              ],
+            );
+          },
+        );
+        final engine = SyncEngine(db: d.db, remote: remote, session: d.session);
+
+        final outcome = await engine.run();
+
+        expect(outcome.ok, isTrue);
+        expect(await d.db.productDao.getById('biz-a', 'p1'), isNotNull);
+        expect((await d.db.productDao.getById('biz-a', 'p2'))!.currentStock, 14);
+        final pulledTx = await d.transactions.watchTransaction('tx-for-p2').first;
+        expect(pulledTx, isNotNull, reason: 'transaksi halaman 1 yang merujuk produk halaman 2 tidak boleh dilewati');
+        expect(pulledTx!.syncStatus, SyncStatus.synced);
+        expect(await d.db.syncQueueDao.lastPullServerTime('biz-a'), t);
+      });
+    });
+
+    test('pull tidak menggandakan delta stok untuk transaksi PENDING yang sudah dikonfirmasi server', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        final t = clock.now().toUtc();
+        final p = await d.newProduct(stock: 10);
+        await d.engine.run(); // server & local stock = 10
+
+        // Lokal mencatat 2 transaksi keluar: tConfirmed (-3) sudah diterima server (ack hilang),
+        // tLocalOnly (-2) belum diterima server. Stok lokal sekarang 5.
+        final tConfirmed = await d.move(p, TransactionType.stockOut, 3);
+        final tLocalOnly = await d.move(p, TransactionType.stockOut, 2);
+        expect(await d.stock(p), 5);
+
+        final remote = _ScriptedRemote(
+          // Simulasi ack hilang untuk semua push transaksi pada siklus ini
+          onPushTransactions: (_) async => const [],
+          onPull: (since, cursor) async => PullPage(
+            serverTime: t,
+            products: [
+              PulledProduct(
+                id: p,
+                businessId: 'biz-a',
+                name: 'Kopi',
+                unit: 'pcs',
+                costPrice: 500,
+                sellingPrice: 1000,
+                currentStock: 7, // 10 - 3 (sudah mencakup tConfirmed)
+                status: ProductStatus.active,
+                createdAt: t,
+                updatedAt: t,
+              ),
+            ],
+            transactions: [
+              PulledTransaction(
+                id: tConfirmed,
+                businessId: 'biz-a',
+                number: 'TMJ01-2026-000001',
+                type: TransactionType.stockOut,
+                createdBy: 'user-a',
+                transactionAt: t,
+                createdAt: t,
+                items: [PulledItem(id: 'i-srv', productId: p, quantity: 3, unitCostSnapshot: 500)],
+              ),
+            ],
+          ),
+        );
+        final engine = SyncEngine(db: d.db, remote: remote, session: d.session);
+
+        await engine.run();
+
+        expect(await d.trxStatus(tConfirmed), SyncStatus.synced);
+        expect(await d.trxStatus(tLocalOnly), SyncStatus.pending);
+        // Harus 7 (server) + (-2) (hanya tLocalOnly yang masih PENDING) = 5, BUKAN 7 + (-5) = 2!
+        expect(await d.stock(p), 5);
+      });
+    });
+
+    test('kursor pull tidak maju jika maxPullPages tercapai saat hasMore masih true', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        server.pageSize = 1;
+        server
+          ..addProduct(id: 'p1', name: 'A', stock: 1)
+          ..addProduct(id: 'p2', name: 'B', stock: 1);
+
+        final limited = SyncEngine(db: d.db, remote: server, session: d.session, maxPullPages: 1);
+        final outcome = await limited.run();
+
+        expect(outcome.ok, isTrue);
+        expect(await d.db.syncQueueDao.lastPullServerTime('biz-a'), isNull);
+      });
+    });
+
+    test('kursor pull tidak maju jika ada transaksi yang dilewati (produk tak dikenal)', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        final t = clock.now().toUtc();
+        final remote = _ScriptedRemote(
+          onPull: (since, cursor) async => PullPage(
+            serverTime: t,
+            transactions: [
+              PulledTransaction(
+                id: 'tx-orphan',
+                businessId: 'biz-a',
+                number: 'TMJ01-2026-000001',
+                type: TransactionType.stockIn,
+                createdBy: 'srv',
+                transactionAt: t,
+                createdAt: t,
+                items: const [PulledItem(productId: 'missing-product', quantity: 1, unitCostSnapshot: 0)],
+              ),
+            ],
+          ),
+        );
+        final engine = SyncEngine(db: d.db, remote: remote, session: d.session);
+
+        await engine.run();
+
+        expect(await d.db.syncQueueDao.lastPullServerTime('biz-a'), isNull);
+      });
+    });
+
+    test('penolakan push produk yang basi tidak menimpa edit baru pengguna menjadi FAILED', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        final p = await d.newProduct(name: 'Awal', barcode: 'DUP-1', stock: 5);
+
+        final remote = _ScriptedRemote(
+          onPushProducts: (items) async {
+            // Pengguna memperbaiki barcode saat request push masih in-flight (waktu lebih baru).
+            await withClock(Clock.fixed(DateTime.utc(2026, 11, 19, 4)), () async {
+              final current = (await d.products.watchProduct(p).first)!;
+              await d.products.update(p, inputFrom(current, name: 'Diperbaiki'));
+            });
+            return [PushItemResult.failed(p, 'DUPLICATE_BARCODE')];
+          },
+        );
+        final engine = SyncEngine(db: d.db, remote: remote, session: d.session);
+
+        await engine.run();
+
+        final row = (await d.db.productDao.getById('biz-a', p))!;
+        expect(row.name, 'Diperbaiki');
+        expect(row.syncStatus, SyncStatus.pending, reason: 'edit baru tidak boleh ditimpa menjadi FAILED');
+        expect(row.syncErrorCode, isNull);
+      });
+    });
+
+    test('403 businessInactive menyimpan status bisnis INACTIVE ke DB lokal', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        await d.newProduct();
+        server.failWith = const BusinessInactiveException();
+
+        final outcome = await d.engine.run();
+
+        expect(outcome.issue, SyncIssue.businessInactive);
+        expect((await d.db.businessDao.getById('biz-a'))!.status, BusinessStatus.inactive);
+        await expectLater(d.newProduct(name: 'Ditolak'), throwsA(isA<BusinessInactiveException>()));
+      });
+    });
+
+    test('kursor pull tidak maju jika hasMore true tetapi nextCursor null', () {
+      return withFixedClock(() async {
+        await setUpDevice();
+        final t = clock.now().toUtc();
+        final remote = _ScriptedRemote(onPull: (since, cursor) async => PullPage(serverTime: t, hasMore: true));
+        final engine = SyncEngine(db: d.db, remote: remote, session: d.session);
+
+        await engine.run();
+
+        expect(await d.db.syncQueueDao.lastPullServerTime('biz-a'), isNull);
       });
     });
   });

@@ -34,8 +34,9 @@ class SyncQueueDao extends DatabaseAccessor<AppDatabase> with _$SyncQueueDaoMixi
 SELECT t.id AS id FROM stock_transactions t
 WHERE t.business_id = ? AND t.sync_status = 'PENDING'
   AND NOT EXISTS (
-    SELECT 1 FROM stock_transaction_items i JOIN products p ON p.id = i.product_id
-    WHERE i.transaction_id = t.id AND p.last_synced_at IS NULL)
+    SELECT 1 FROM stock_transaction_items i
+    JOIN products p ON p.id = i.product_id AND p.business_id = i.business_id
+    WHERE i.business_id = t.business_id AND i.transaction_id = t.id AND p.last_synced_at IS NULL)
 ORDER BY t.transaction_at ASC, t.created_at ASC, t.rowid ASC
 LIMIT ?
 ''',
@@ -50,17 +51,21 @@ LIMIT ?
   Future<void> markProductSynced(String businessId, String id, DateTime at, {required DateTime pushedUpdatedAt}) =>
       transaction(() async {
         await (update(products)..where((p) => p.businessId.equals(businessId) & p.id.equals(id))).write(
-          ProductsCompanion(lastSyncedAt: Value(at)),
+          ProductsCompanion(lastSyncedAt: Value(at.toUtc())),
         );
-        await (update(products)
-              ..where((p) => p.businessId.equals(businessId) & p.id.equals(id) & p.updatedAt.equals(pushedUpdatedAt)))
+        await (update(products)..where(
+              (p) => p.businessId.equals(businessId) & p.id.equals(id) & p.updatedAt.equals(pushedUpdatedAt.toUtc()),
+            ))
             .write(const ProductsCompanion(syncStatus: Value(SyncStatus.synced), syncErrorCode: Value(null)));
       });
 
-  Future<void> markProductFailed(String businessId, String id, String errorCode) =>
-      (update(products)..where((p) => p.businessId.equals(businessId) & p.id.equals(id))).write(
-        ProductsCompanion(syncStatus: const Value(SyncStatus.failed), syncErrorCode: Value(errorCode)),
-      );
+  /// Server menolak produk. Hanya menandai FAILED jika baris belum diedit lagi sejak dikirim
+  /// ([pushedUpdatedAt]) agar respons gagal yang basi tidak menimpa edit baru pengguna.
+  Future<void> markProductFailed(String businessId, String id, String errorCode, {required DateTime pushedUpdatedAt}) =>
+      (update(products)..where(
+            (p) => p.businessId.equals(businessId) & p.id.equals(id) & p.updatedAt.equals(pushedUpdatedAt.toUtc()),
+          ))
+          .write(ProductsCompanion(syncStatus: const Value(SyncStatus.failed), syncErrorCode: Value(errorCode)));
 
   /// [number] diisi jika server memberi nomor final yang berbeda.
   Future<void> markTransactionSynced(String businessId, String id, {String? number}) =>

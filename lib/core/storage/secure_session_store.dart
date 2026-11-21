@@ -21,17 +21,22 @@ abstract interface class SessionStore {
 
 /// Penyimpanan aman (Android Keystore / iOS Keychain) untuk satu sesi aktif.
 class SecureSessionStore implements SessionStore {
-  SecureSessionStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
+  SecureSessionStore([FlutterSecureStorage? storage]) : _storage = storage ?? defaultStorage;
 
   static const String storageKey = 'stokflow.session.v1';
+
+  /// Opsi default aman: pada iOS token tidak ikut dicadangkan ke iCloud Keychain.
+  static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+  );
 
   final FlutterSecureStorage _storage;
 
   @override
   Future<StoredSession?> read() async {
-    final raw = await _storage.read(key: storageKey);
-    if (raw == null) return null;
     try {
+      final raw = await _storage.read(key: storageKey);
+      if (raw == null) return null;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       return StoredSession(
         token: map['token'] as String,
@@ -44,8 +49,13 @@ class SecureSessionStore implements SessionStore {
         ),
       );
     } on Object {
-      // Data rusak/format lama: anggap belum login dan buang, supaya tidak crash berulang.
-      await clear();
+      // Data rusak, format lama, atau Android Keystore BadPaddingException:
+      // anggap belum login dan buang kunci rusak supaya cold start tidak crash berulang.
+      try {
+        await clear();
+      } on Object {
+        // Tetap pulih ke null walau penghapusan ikut gagal.
+      }
       return null;
     }
   }

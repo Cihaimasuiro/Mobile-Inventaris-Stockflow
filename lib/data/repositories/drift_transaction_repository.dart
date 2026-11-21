@@ -36,13 +36,23 @@ class DriftTransactionRepository implements TransactionRepository {
       _db.transactionDao.watchView(_businessId, id).map((view) => view == null ? null : transactionFromView(view));
 
   @override
-  Future<StockTransaction> createTransaction(NewTransaction input) async {
-    await requireActiveBusiness(_db, _businessId);
-    final errors = validateNewTransaction(input);
-    if (errors.isNotEmpty) throw ValidationException(errors);
-    final merged = mergeTransactionItems(input.items);
+  Stream<String> watchNextTransactionNumber() {
+    final year = clock.now().toLocal().year;
+    final prefix = transactionNumberPrefix(_session.businessCode, year);
+    return _db.transactionDao
+        .watchNextSequence(_businessId, prefix)
+        .map((seq) => formatTransactionNumber(_session.businessCode, year, seq))
+        .distinct();
+  }
 
+  @override
+  Future<StockTransaction> createTransaction(NewTransaction input) {
     return _db.transaction(() async {
+      await requireActiveBusiness(_db, _businessId);
+      final errors = validateNewTransaction(input);
+      if (errors.isNotEmpty) throw ValidationException(errors);
+      final merged = mergeTransactionItems(input.items);
+
       final lines = <(NewTransactionItem, ProductRow)>[];
       for (final item in merged) {
         final product =

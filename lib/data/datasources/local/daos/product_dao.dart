@@ -17,7 +17,11 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
     if (!includeArchived) q.where((p) => p.status.equalsValue(ProductStatus.active));
     final term = query.trim().toLowerCase();
     if (term.isNotEmpty) {
-      q.where((p) => p.name.lower().contains(term) | p.skuBarcode.lower().contains(term));
+      final escaped = term.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
+      final pattern = '%$escaped%';
+      q.where(
+        (p) => p.name.lower().like(pattern, escapeChar: r'\') | p.skuBarcode.lower().like(pattern, escapeChar: r'\'),
+      );
     }
     q.orderBy([(p) => OrderingTerm(expression: p.name.collate(Collate.noCase))]);
     return q.watch();
@@ -29,16 +33,18 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
   Future<ProductRow?> getById(String businessId, String id) =>
       (select(products)..where((p) => p.businessId.equals(businessId) & p.id.equals(id))).getSingleOrNull();
 
-  Future<ProductRow?> findActiveByBarcode(String businessId, String barcode) =>
-      (select(products)
-            ..where(
-              (p) =>
-                  p.businessId.equals(businessId) &
-                  p.skuBarcode.equals(barcode) &
-                  p.status.equalsValue(ProductStatus.active),
-            )
-            ..limit(1))
-          .getSingleOrNull();
+  Future<ProductRow?> findActiveByBarcode(String businessId, String barcode) {
+    final normalized = barcode.toLowerCase();
+    return (select(products)
+          ..where(
+            (p) =>
+                p.businessId.equals(businessId) &
+                p.skuBarcode.lower().equals(normalized) &
+                p.status.equalsValue(ProductStatus.active),
+          )
+          ..limit(1))
+        .getSingleOrNull();
+  }
 
   /// Barcode dipakai produk ACTIVE lain? ([exceptId] = abaikan produk yang sedang diedit.)
   Future<bool> isBarcodeTaken(String businessId, String barcode, {String? exceptId}) async {

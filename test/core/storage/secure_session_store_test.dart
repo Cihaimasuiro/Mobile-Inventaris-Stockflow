@@ -1,7 +1,44 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/core/storage/secure_session_store.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
+
+class _FailingReadSecureStorage extends FlutterSecureStorage {
+  _FailingReadSecureStorage({this.failDelete = false});
+
+  final bool failDelete;
+  final List<String> deletedKeys = <String>[];
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    throw PlatformException(code: 'read', message: 'javax.crypto.BadPaddingException');
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    deletedKeys.add(key);
+    if (failDelete) {
+      throw PlatformException(code: 'delete', message: 'Keystore unavailable');
+    }
+  }
+}
 
 const _stored = StoredSession(
   token: 'aaa.bbb.ccc',
@@ -55,6 +92,26 @@ void main() {
       FlutterSecureStorage.setMockInitialValues({SecureSessionStore.storageKey: '{"token":"x"}'});
 
       expect(await SecureSessionStore().read(), isNull);
+    });
+
+    test('PlatformException saat read (mis. BadPaddingException) pulih ke null dan menghapus kunci rusak', () async {
+      final failingStorage = _FailingReadSecureStorage();
+      final store = SecureSessionStore(failingStorage);
+
+      expect(await store.read(), isNull);
+      expect(failingStorage.deletedKeys, [SecureSessionStore.storageKey]);
+    });
+
+    test('tetap pulih ke null walau delete saat pemulihan juga melempar PlatformException', () async {
+      final failingStorage = _FailingReadSecureStorage(failDelete: true);
+      final store = SecureSessionStore(failingStorage);
+
+      expect(await store.read(), isNull);
+      expect(failingStorage.deletedKeys, [SecureSessionStore.storageKey]);
+    });
+
+    test('defaultStorage menonaktifkan backup iCloud Keychain lewat first_unlock_this_device', () {
+      expect(SecureSessionStore.defaultStorage.iOptions.accessibility, KeychainAccessibility.first_unlock_this_device);
     });
   });
 

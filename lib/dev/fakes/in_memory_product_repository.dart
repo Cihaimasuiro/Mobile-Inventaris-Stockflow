@@ -30,8 +30,9 @@ class InMemoryProductRepository implements ProductRepository {
   Future<Product?> findByBarcode(String barcode) async {
     final code = normalizeBarcode(barcode);
     if (code == null) return null;
+    final lower = code.toLowerCase();
     for (final p in _backend.products) {
-      if (p.businessId == _businessId && p.isActive && p.skuBarcode == code) return p;
+      if (p.businessId == _businessId && p.isActive && p.skuBarcode?.toLowerCase() == lower) return p;
     }
     return null;
   }
@@ -66,12 +67,14 @@ class InMemoryProductRepository implements ProductRepository {
 
   @override
   Future<Product> update(String id, ProductInput input) async {
+    _requireActiveBusiness();
     final existing =
         _backend.findProduct(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
+    if (!existing.isActive) throw ProductArchivedException(id);
     final errors = validateProductInput(input);
     if (errors.isNotEmpty) throw ValidationException(errors);
     final barcode = normalizeBarcode(input.skuBarcode);
-    if (existing.isActive) _ensureBarcodeFree(barcode, exceptId: id);
+    _ensureBarcodeFree(barcode, exceptId: id);
 
     final updated = existing.copyWith(
       name: input.name.trim(),
@@ -90,8 +93,10 @@ class InMemoryProductRepository implements ProductRepository {
 
   @override
   Future<void> archive(String id) async {
+    _requireActiveBusiness();
     final existing =
         _backend.findProduct(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
+    if (!existing.isActive) return;
     _backend.replaceProduct(
       existing.copyWith(
         status: ProductStatus.archived,

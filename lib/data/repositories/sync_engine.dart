@@ -56,6 +56,7 @@ class SyncEngine {
     } on UnauthorizedException {
       return const SyncOutcome(issue: SyncIssue.authRequired);
     } on BusinessInactiveException {
+      await _db.businessDao.setStatus(_businessId, BusinessStatus.inactive);
       return const SyncOutcome(issue: SyncIssue.businessInactive);
     } on NetworkException {
       return const SyncOutcome(offline: true);
@@ -66,40 +67,51 @@ class SyncEngine {
     final queue = _db.syncQueueDao;
     final attempted = <String>{};
     while (true) {
-      final rows = (await queue.pendingProducts(
-        _businessId,
-        limit: productBatchSize,
-      )).where((r) => !attempted.contains(r.id)).toList();
-      if (rows.isEmpty) return;
-      attempted.addAll(rows.map((r) => r.id));
+      // Baca pendingProducts dan hitung pendingDelta dalam satu transaksi DB atomik agar
+      // transaksi stok lokal yang terjadi bersamaan tidak mengkorupsi initialStock.
+      final batch = await _db.transaction(() async {
+        final rows = (await queue.pendingProducts(
+          _businessId,
+          limit: productBatchSize,
+        )).where((r) => !attempted.contains(r.id)).toList();
+        final items = <(ProductRow, ProductPush)>[];
+        for (final r in rows) {
+          final initialStock = r.lastSyncedAt == null
+              ? r.currentStock - await _db.syncDao.pendingDelta(_businessId, r.id)
+              : null;
+          items.add((
+            r,
+            ProductPush(
+              id: r.id,
+              skuBarcode: r.skuBarcode,
+              name: r.name,
+              unit: r.unit,
+              costPrice: r.costPrice,
+              sellingPrice: r.sellingPrice,
+              status: r.status,
+              createdAt: r.createdAt.toUtc(),
+              updatedAt: r.updatedAt.toUtc(),
+              initialStock: initialStock,
+            ),
+          ));
+        }
+        return items;
+      });
+      if (batch.isEmpty) return;
+      attempted.addAll(batch.map((e) => e.$1.id));
 
-      final payload = [
-        for (final r in rows)
-          ProductPush(
-            id: r.id,
-            skuBarcode: r.skuBarcode,
-            name: r.name,
-            unit: r.unit,
-            costPrice: r.costPrice,
-            sellingPrice: r.sellingPrice,
-            status: r.status,
-            createdAt: r.createdAt.toUtc(),
-            updatedAt: r.updatedAt.toUtc(),
-            initialStock: r.lastSyncedAt == null
-                ? r.currentStock - await _db.syncDao.pendingDelta(_businessId, r.id)
-                : null,
-          ),
-      ];
-      final results = {for (final r in await _remote.pushProducts(payload)) r.id: r};
+      final results = {
+        for (final r in await _remote.pushProducts([for (final e in batch) e.$2])) r.id: r,
+      };
 
       final now = clock.now().toUtc();
-      for (final row in rows) {
+      for (final (row, _) in batch) {
         final result = results[row.id];
         if (result == null) continue; // tidak di-ack server: tetap PENDING
         if (result.isOk) {
           await queue.markProductSynced(_businessId, row.id, now, pushedUpdatedAt: row.updatedAt);
         } else {
-          await queue.markProductFailed(_businessId, row.id, result.errorCode!);
+          await queue.markProductFailed(_businessId, row.id, result.errorCode!, pushedUpdatedAt: row.updatedAt);
         }
       }
     }
@@ -121,6 +133,7 @@ class SyncEngine {
         final view = await _db.transactionDao.getView(_businessId, id);
         if (view != null) views.add(view);
       }
+      if (views.isEmpty) break;
       final payload = [
         for (final v in views)
           TransactionPush(
@@ -162,18 +175,34 @@ class SyncEngine {
 
     String? cursor;
     DateTime? firstServerTime;
+    final allProducts = <PulledProduct>[];
+    final allTransactions = <PulledTransaction>[];
+    var completedAllPages = false;
+
     for (var page = 0; page < maxPullPages; page++) {
       final result = await _remote.pull(since: sinceParam, cursor: cursor);
-      firstServerTime ??= result.serverTime;
-      final at = clock.now().toUtc();
-      await _db.transaction(() async {
-        await _db.pullMergeDao.applyProducts(_businessId, result.products, at);
-        await _db.pullMergeDao.applyTransactions(_businessId, result.transactions, newId: _ids.newId);
-      });
+      firstServerTime ??= result.serverTime.toUtc();
+      allProducts.addAll(result.products);
+      allTransactions.addAll(result.transactions);
+      if (!result.hasMore) {
+        completedAllPages = true;
+        break;
+      }
       final next = result.nextCursor;
-      if (!result.hasMore || next == null || next == cursor) break;
+      if (next == null || next == cursor) break;
       cursor = next;
     }
-    await queue.saveLastPull(_businessId, firstServerTime!, clock.now().toUtc());
+
+    final merged = await _db.pullMergeDao.applyPull(
+      _businessId,
+      products: allProducts,
+      transactions: allTransactions,
+      at: clock.now().toUtc(),
+      newId: _ids.newId,
+    );
+
+    if (completedAllPages && merged.skippedTransactions == 0 && firstServerTime != null) {
+      await queue.saveLastPull(_businessId, firstServerTime, clock.now().toUtc());
+    }
   }
 }

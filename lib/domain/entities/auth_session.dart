@@ -20,11 +20,13 @@ class AuthSession {
   bool operator ==(Object other) =>
       other is AuthSession &&
       other.userId == userId &&
+      other.userName == userName &&
       other.businessId == businessId &&
-      other.businessCode == businessCode;
+      other.businessCode == businessCode &&
+      other.businessName == businessName;
 
   @override
-  int get hashCode => Object.hash(userId, businessId, businessCode);
+  int get hashCode => Object.hash(userId, userName, businessId, businessCode, businessName);
 
   @override
   String toString() => 'AuthSession($userName @ $businessCode)';

@@ -34,10 +34,10 @@ class _FakeAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-const _config = AppConfig(
+final _config = AppConfig(
   apiBaseUrl: 'https://api.test/api',
-  requestTimeout: Duration(seconds: 7),
-  syncInterval: Duration(seconds: 30),
+  requestTimeout: const Duration(seconds: 7),
+  syncInterval: const Duration(seconds: 30),
 );
 
 void main() {
@@ -52,14 +52,52 @@ void main() {
     expect(adapter.last!.headers['Accept'], 'application/json');
   });
 
+  test('normalisasi trailing slash base URL mencegah double slash pada URI', () async {
+    final adapter = _FakeAdapter();
+    final configWithSlash = AppConfig(
+      apiBaseUrl: 'https://api.test/api/',
+      requestTimeout: const Duration(seconds: 7),
+      syncInterval: const Duration(seconds: 30),
+    );
+    final dio = createDio(config: configWithSlash, readToken: () async => 'tok', adapter: adapter);
+
+    await dio.get<Object?>('/products');
+
+    expect(adapter.last!.uri.toString(), 'https://api.test/api/products');
+  });
+
   test('tanpa token (belum login atau kosong) tidak ada header Authorization', () async {
     for (final token in <String?>[null, '']) {
       final adapter = _FakeAdapter();
       final dio = createDio(config: _config, readToken: () async => token, adapter: adapter);
 
-      await dio.post<Object?>('/auth/login', data: {'identifier': 'x'});
+      await dio.get<Object?>('/products');
 
       expect(adapter.last!.headers.containsKey('Authorization'), isFalse, reason: 'token=$token');
+    }
+  });
+
+  test('tidak menyisipkan Authorization pada /auth/login dan /auth/register walau token lama masih ada', () async {
+    for (final path in ['/auth/login', '/auth/register']) {
+      var readCalled = false;
+      final adapter = _FakeAdapter();
+      final dio = createDio(
+        config: _config,
+        readToken: () async {
+          readCalled = true;
+          return 'stale.jwt.token';
+        },
+        adapter: adapter,
+      );
+
+      await dio.post<Object?>(
+        path,
+        data: {'identifier': 'x'},
+        options: Options(headers: {'Authorization': 'Bearer manual.stale'}),
+      );
+
+      expect(readCalled, isFalse, reason: path);
+      expect(adapter.last!.headers.containsKey('Authorization'), isFalse, reason: path);
     }
   });
 

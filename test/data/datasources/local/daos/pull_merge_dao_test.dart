@@ -145,5 +145,91 @@ void main() {
 
       expect(skipped, 1);
     });
+
+    test('semua DateTime yang ditulis PullMergeDao dinormalkan ke UTC (akhiran Z)', () async {
+      final localTime = DateTime(2026, 11, 19, 10, 30);
+      expect(localTime.isUtc, isFalse);
+
+      await d.db.pullMergeDao.applyProducts('biz-a', [
+        PulledProduct(
+          id: 'p-tz',
+          businessId: 'biz-a',
+          name: 'Produk TZ',
+          unit: 'pcs',
+          costPrice: 100,
+          sellingPrice: 200,
+          currentStock: 5,
+          status: ProductStatus.active,
+          createdAt: localTime,
+          updatedAt: localTime,
+        ),
+      ], localTime);
+      await d.db.pullMergeDao.applyTransactions('biz-a', [
+        PulledTransaction(
+          id: 't-tz',
+          businessId: 'biz-a',
+          number: 'TMJ01-2026-000001',
+          type: TransactionType.stockIn,
+          createdBy: 'srv',
+          transactionAt: localTime,
+          createdAt: localTime,
+          items: const [PulledItem(id: 'i-tz', productId: 'p-tz', quantity: 2, unitCostSnapshot: 100)],
+        ),
+      ], newId: () => 'gen');
+
+      final prodRaw = await d.db
+          .customSelect("SELECT created_at, updated_at, last_synced_at FROM products WHERE id = 'p-tz'")
+          .getSingle();
+      expect(prodRaw.read<String>('created_at'), endsWith('Z'));
+      expect(prodRaw.read<String>('updated_at'), endsWith('Z'));
+      expect(prodRaw.read<String>('last_synced_at'), endsWith('Z'));
+
+      final trxRaw = await d.db
+          .customSelect("SELECT transaction_at, created_at, updated_at FROM stock_transactions WHERE id = 't-tz'")
+          .getSingle();
+      expect(trxRaw.read<String>('transaction_at'), endsWith('Z'));
+      expect(trxRaw.read<String>('created_at'), endsWith('Z'));
+      expect(trxRaw.read<String>('updated_at'), endsWith('Z'));
+
+      final itemRaw = await d.db
+          .customSelect("SELECT created_at FROM stock_transaction_items WHERE id = 'i-tz'")
+          .getSingle();
+      expect(itemRaw.read<String>('created_at'), endsWith('Z'));
+    });
+
+    test('applyPull merekonsiliasi stok SETELAH transaksi PENDING lokal dikonfirmasi SYNCED', () async {
+      final id = await d.newProduct(stock: 10);
+      final txConfirmed = await d.move(id, TransactionType.stockOut, 4); // stok lokal 6
+
+      final result = await d.db.pullMergeDao.applyPull(
+        'biz-a',
+        products: [_pulled(id: id, stock: 6)], // server sudah menerapkan txConfirmed
+        transactions: [_pulledTrx(id: txConfirmed, productId: id)],
+        at: _t,
+        newId: () => 'gen',
+      );
+
+      expect(result.skippedProducts, 0);
+      expect(result.skippedTransactions, 0);
+      expect(await d.trxStatus(txConfirmed), SyncStatus.synced);
+      expect((await d.db.productDao.getById('biz-a', id))!.currentStock, 6);
+    });
+
+    test('applyPull tidak bisa menimpa produk milik bisnis lain walau id sama', () async {
+      final id = await d.newProduct(name: 'Milik A', stock: 10);
+
+      final result = await d.db.pullMergeDao.applyPull(
+        'biz-b',
+        products: [_pulled(id: id, businessId: 'biz-b', name: 'Milik B', stock: 99)],
+        transactions: const [],
+        at: _t,
+        newId: () => 'gen',
+      );
+
+      expect(result.skippedProducts, 1);
+      final rowA = (await d.db.productDao.getById('biz-a', id))!;
+      expect(rowA.name, 'Milik A');
+      expect(rowA.currentStock, 10);
+    });
   });
 }

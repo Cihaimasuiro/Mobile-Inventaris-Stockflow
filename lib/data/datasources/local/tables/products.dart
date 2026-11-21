@@ -15,9 +15,12 @@ class Products extends Table {
   TextColumn get skuBarcode => text().nullable()();
   TextColumn get name => text()();
   TextColumn get unit => text()();
-  IntColumn get costPrice => integer().withDefault(const Constant(0))();
-  IntColumn get sellingPrice => integer().withDefault(const Constant(0))();
-  IntColumn get currentStock => integer().withDefault(const Constant(0))();
+  // ignore: recursive_getters
+  IntColumn get costPrice => integer().withDefault(const Constant(0)).check(costPrice.isBiggerOrEqualValue(0))();
+  // ignore: recursive_getters
+  IntColumn get sellingPrice => integer().withDefault(const Constant(0)).check(sellingPrice.isBiggerOrEqualValue(0))();
+  // ignore: recursive_getters
+  IntColumn get currentStock => integer().withDefault(const Constant(0)).check(currentStock.isBiggerOrEqualValue(0))();
   TextColumn get status => text().map(const ProductStatusConverter())();
   TextColumn get syncStatus => text().map(const SyncStatusConverter())();
   TextColumn get syncErrorCode => text().nullable()();

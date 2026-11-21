@@ -148,6 +148,29 @@ void runRepositoryContract(String name, HarnessFactory create) {
         await expectLater(products.archive('tidak-ada'), throwsA(isA<NotFoundException>()));
       });
 
+      test(
+        'update produk ARCHIVED melempar ProductArchivedException; archive ulang bersifat idempoten no-op',
+        () async {
+          final id = await _at(_t0, () => newProduct(name: 'Lama', barcode: 'ARC-1'));
+          await _at(_t0, () => products.archive(id));
+          await h.markAllSynced(sessionA);
+
+          final archivedBefore = (await products.watchProduct(id).first)!;
+          expect(archivedBefore.syncStatus, SyncStatus.synced);
+
+          await expectLater(products.update(id, _input(name: 'Baru')), throwsA(isA<ProductArchivedException>()));
+
+          await _at(DateTime.utc(2026, 11, 20, 5), () => products.archive(id));
+          final archivedAfter = (await products.watchProduct(id).first)!;
+          expect(archivedAfter.syncStatus, SyncStatus.synced, reason: 'archive ulang tidak boleh membuat PENDING lagi');
+          expect(
+            archivedAfter.updatedAt,
+            archivedBefore.updatedAt,
+            reason: 'archive ulang tidak boleh mengubah updatedAt',
+          );
+        },
+      );
+
       test('pencarian case-insensitive di nama dan barcode, urut nama A-Z', () async {
         await newProduct(name: 'Minyak Goreng', barcode: 'ABC123');
         await newProduct(name: 'kopi susu');
@@ -157,6 +180,25 @@ void runRepositoryContract(String name, HarnessFactory create) {
         expect((await products.watchProducts(query: 'abc1').first).map((p) => p.name), ['Minyak Goreng']);
         expect((await products.watchProducts(query: 'zzz').first), isEmpty);
         expect((await products.watchProducts().first).map((p) => p.name), ['Beras', 'kopi susu', 'Minyak Goreng']);
+      });
+
+      test('pencarian memperlakukan karakter wildcard SQL LIKE (%, _, \\) secara literal', () async {
+        await newProduct(name: 'Diskon 50% Kopi', barcode: 'SKU_01');
+        await newProduct(name: 'Kopi 500ml', barcode: 'SKU901');
+        await newProduct(name: r'Kabel A\B');
+        await newProduct(name: 'Kabel AB');
+
+        expect((await products.watchProducts(query: '50%').first).map((p) => p.name), ['Diskon 50% Kopi']);
+        expect((await products.watchProducts(query: 'SKU_01').first).map((p) => p.name), ['Diskon 50% Kopi']);
+        expect((await products.watchProducts(query: r'A\B').first).map((p) => p.name), [r'Kabel A\B']);
+      });
+
+      test('findByBarcode bersifat case-insensitive untuk SKU alfanumerik', () async {
+        final id = await newProduct(name: 'Gula Aren', barcode: 'SKU-AbC-99');
+
+        expect((await products.findByBarcode('sku-abc-99'))?.id, id);
+        expect((await products.findByBarcode('SKU-ABC-99'))?.id, id);
+        expect((await products.findByBarcode('  sKu-aBc-99  '))?.id, id);
       });
 
       test('stream watchProducts memancarkan data baru setelah tulis', () async {
@@ -335,11 +377,13 @@ void runRepositoryContract(String name, HarnessFactory create) {
         expect(p.currentStock, 8);
       });
 
-      test('bisnis INACTIVE tidak bisa membuat produk maupun transaksi', () async {
+      test('bisnis INACTIVE/SUSPENDED tidak bisa create, update, archive produk maupun transaksi', () async {
         final id = await newProduct();
         await h.setBusinessStatus(sessionA, BusinessStatus.suspended);
 
         await expectLater(products.create(_input(name: 'Baru')), throwsA(isA<BusinessInactiveException>()));
+        await expectLater(products.update(id, _input(name: 'Edit')), throwsA(isA<BusinessInactiveException>()));
+        await expectLater(products.archive(id), throwsA(isA<BusinessInactiveException>()));
         await expectLater(
           trx.createTransaction(
             NewTransaction(
@@ -392,6 +436,33 @@ void runRepositoryContract(String name, HarnessFactory create) {
         final nB = await _at(_t0, () => numberOf(h.transactions(sessionB), idB));
 
         expect(nB, 'XYZ99-2026-000001');
+      });
+
+      test('watchNextTransactionNumber memancarkan pratinjau nomor berikutnya secara reaktif & terisolasi', () async {
+        final idA = await newProduct();
+        final productsB = h.products(sessionB);
+        final idB = (await productsB.create(_input(name: 'Barang B'), initialStock: 5)).id;
+
+        await _at(_t0, () async {
+          expect(await trx.watchNextTransactionNumber().first, 'TMJ01-2026-000001');
+
+          final nextSeen = expectLater(
+            trx.watchNextTransactionNumber(),
+            emitsInOrder(['TMJ01-2026-000001', 'TMJ01-2026-000002']),
+          );
+          await numberOf(trx, idA);
+          await nextSeen;
+
+          // Transaksi bisnis lain tidak memengaruhi urutan bisnis A.
+          await numberOf(h.transactions(sessionB), idB);
+          expect(await trx.watchNextTransactionNumber().first, 'TMJ01-2026-000002');
+          expect(await h.transactions(sessionB).watchNextTransactionNumber().first, 'XYZ99-2026-000002');
+        });
+
+        // Tahun baru langsung memancarkan urutan 000001 untuk tahun tersebut.
+        await _at(DateTime.utc(2027, 6, 1, 3), () async {
+          expect(await trx.watchNextTransactionNumber().first, 'TMJ01-2027-000001');
+        });
       });
     });
 

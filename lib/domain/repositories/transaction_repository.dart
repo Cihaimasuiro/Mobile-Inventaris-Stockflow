@@ -8,6 +8,10 @@ abstract interface class TransactionRepository {
 
   Stream<StockTransaction?> watchTransaction(String id);
 
+  /// Pratinjau nomor transaksi berikutnya (`[KODE]-[TAHUN_LOKAL]-[URUT6]`), reaktif terhadap
+  /// perubahan transaksi bisnis ini tanpa memuat daftar transaksi penuh beserta item.
+  Stream<String> watchNextTransactionNumber();
+
   /// ATOMIK: semua atau tidak sama sekali, dalam satu transaksi database.
   ///
   /// 1. Bisnis tidak ACTIVE -> [BusinessInactiveException].

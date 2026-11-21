@@ -29,22 +29,32 @@ class TransactionView {
 class TransactionDao extends DatabaseAccessor<AppDatabase> with _$TransactionDaoMixin {
   TransactionDao(super.attachedDatabase);
 
+  static String _prefixUpperBound(String prefix) {
+    assert(prefix.isNotEmpty);
+    final last = prefix.codeUnitAt(prefix.length - 1);
+    return '${prefix.substring(0, prefix.length - 1)}${String.fromCharCode(last + 1)}';
+  }
+
+  Selectable<int> _nextSequenceQuery(String businessId, String prefix) => customSelect(
+    'SELECT COALESCE(MAX(CAST(SUBSTR(transaction_number, ?) AS INTEGER)), 0) + 1 AS next_seq '
+    'FROM stock_transactions '
+    'WHERE business_id = ? AND transaction_number >= ? AND transaction_number < ?',
+    variables: [
+      Variable.withInt(prefix.length + 1),
+      Variable.withString(businessId),
+      Variable.withString(prefix),
+      Variable.withString(_prefixUpperBound(prefix)),
+    ],
+    readsFrom: {stockTransactions},
+  ).map((row) => row.read<int>('next_seq'));
+
   /// Urutan berikutnya untuk prefix `TMJ01-2026-` (dihitung dari data, bukan counter terpisah).
   /// Harus dipanggil di dalam transaksi DB yang sama dengan penyimpanan.
-  Future<int> nextSequence(String businessId, String prefix) async {
-    final row = await customSelect(
-      'SELECT COALESCE(MAX(CAST(SUBSTR(transaction_number, ?) AS INTEGER)), 0) + 1 AS next_seq '
-      'FROM stock_transactions WHERE business_id = ? AND SUBSTR(transaction_number, 1, ?) = ?',
-      variables: [
-        Variable.withInt(prefix.length + 1),
-        Variable.withString(businessId),
-        Variable.withInt(prefix.length),
-        Variable.withString(prefix),
-      ],
-      readsFrom: {stockTransactions},
-    ).getSingle();
-    return row.read<int>('next_seq');
-  }
+  Future<int> nextSequence(String businessId, String prefix) => _nextSequenceQuery(businessId, prefix).getSingle();
+
+  /// Stream urutan berikutnya yang ringan (hanya membaca indeks `ix_trx_number`).
+  Stream<int> watchNextSequence(String businessId, String prefix) =>
+      _nextSequenceQuery(businessId, prefix).watchSingle();
 
   Future<void> insertHeader(StockTransactionsCompanion row) => into(stockTransactions).insert(row);
 
@@ -80,8 +90,13 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> with _$TransactionDao
   Future<List<TransactionView>> _withItems(String businessId, List<StockTransactionRow> headers) async {
     if (headers.isEmpty) return const [];
     final rows =
-        await (select(stockTransactionItems)
-                .join([innerJoin(products, products.id.equalsExp(stockTransactionItems.productId))])
+        await (select(stockTransactionItems).join([
+                innerJoin(
+                  products,
+                  products.id.equalsExp(stockTransactionItems.productId) &
+                      products.businessId.equalsExp(stockTransactionItems.businessId),
+                ),
+              ])
               ..where(
                 stockTransactionItems.businessId.equals(businessId) &
                     stockTransactionItems.transactionId.isIn(headers.map((h) => h.id)),

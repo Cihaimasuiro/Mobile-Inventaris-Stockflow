@@ -42,13 +42,12 @@ class DriftProductRepository implements ProductRepository {
   }
 
   @override
-  Future<Product> create(ProductInput input, {int initialStock = 0}) async {
-    await requireActiveBusiness(_db, _businessId);
-    final errors = validateProductInput(input, initialStock: initialStock);
-    if (errors.isNotEmpty) throw ValidationException(errors);
-    final barcode = normalizeBarcode(input.skuBarcode);
-
+  Future<Product> create(ProductInput input, {int initialStock = 0}) {
     return _db.transaction(() async {
+      await requireActiveBusiness(_db, _businessId);
+      final errors = validateProductInput(input, initialStock: initialStock);
+      if (errors.isNotEmpty) throw ValidationException(errors);
+      final barcode = normalizeBarcode(input.skuBarcode);
       if (barcode != null && await _db.productDao.isBarcodeTaken(_businessId, barcode)) {
         throw DuplicateBarcodeException(barcode);
       }
@@ -77,14 +76,14 @@ class DriftProductRepository implements ProductRepository {
   @override
   Future<Product> update(String id, ProductInput input) {
     return _db.transaction(() async {
+      await requireActiveBusiness(_db, _businessId);
       final existing =
           await _db.productDao.getById(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
+      if (existing.status == ProductStatus.archived) throw ProductArchivedException(id);
       final errors = validateProductInput(input);
       if (errors.isNotEmpty) throw ValidationException(errors);
       final barcode = normalizeBarcode(input.skuBarcode);
-      if (existing.status == ProductStatus.active &&
-          barcode != null &&
-          await _db.productDao.isBarcodeTaken(_businessId, barcode, exceptId: id)) {
+      if (barcode != null && await _db.productDao.isBarcodeTaken(_businessId, barcode, exceptId: id)) {
         throw DuplicateBarcodeException(barcode);
       }
 
@@ -110,8 +109,10 @@ class DriftProductRepository implements ProductRepository {
   @override
   Future<void> archive(String id) {
     return _db.transaction(() async {
+      await requireActiveBusiness(_db, _businessId);
       final existing = await _db.productDao.getById(_businessId, id);
       if (existing == null) throw const NotFoundException('Produk tidak ditemukan.');
+      if (existing.status == ProductStatus.archived) return;
       await _db.productDao.updateRow(
         _businessId,
         id,

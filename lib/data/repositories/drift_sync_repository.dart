@@ -48,6 +48,8 @@ class DriftSyncRepository implements SyncRepository {
   Timer? _debounceTimer;
 
   Future<void>? _running;
+  bool _disposed = false;
+  bool _needsRerun = false;
   bool _isSyncing = false;
   bool _isOffline = false;
   SyncIssue? _issue;
@@ -58,11 +60,13 @@ class DriftSyncRepository implements SyncRepository {
 
   /// Mulai pemicu otomatis. Panggil sekali setelah login (repository dibuat per sesi).
   void start() {
+    if (_disposed) return;
     _subscriptions.add(
       _db.syncDao.watchUnsynced(_businessId).listen((UnsyncedCount counts) {
+        if (_disposed) return;
         if (counts.pending > 0) {
           _debounceTimer?.cancel();
-          _debounceTimer = Timer(debounce, _scheduled);
+          _debounceTimer = Timer(debounce, () => _scheduled(requestRerun: true));
         }
       }),
     );
@@ -70,8 +74,9 @@ class DriftSyncRepository implements SyncRepository {
     if (restored != null) {
       _subscriptions.add(
         restored.listen((_) {
+          if (_disposed) return;
           _nextAllowedAt = null;
-          _scheduled();
+          _scheduled(requestRerun: true);
         }),
       );
     }
@@ -80,14 +85,20 @@ class DriftSyncRepository implements SyncRepository {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _needsRerun = false;
     _ticker?.cancel();
     _debounceTimer?.cancel();
     for (final sub in _subscriptions) {
       await sub.cancel();
     }
+    _subscriptions.clear();
     // Tunggu siklus yang sedang berjalan (tidak pernah melempar) sebelum menutup stream.
     await _running;
-    await _flagChanges.close();
+    if (!_flagChanges.isClosed) {
+      await _flagChanges.close();
+    }
   }
 
   @override
@@ -142,31 +153,58 @@ class DriftSyncRepository implements SyncRepository {
 
   @override
   Future<void> syncNow() {
+    if (_disposed) return Future<void>.value();
     final running = _running;
     if (running != null) return running; // single-flight
-    final future = _runOnce().whenComplete(() => _running = null);
+    final future = _runLoop();
     _running = future;
     return future;
   }
 
   @override
   Future<void> retryFailed() async {
+    if (_disposed) return;
     await _db.syncQueueDao.retryFailed(_businessId);
+    if (_disposed) return;
+    _nextAllowedAt = null;
+    final running = _running;
+    if (running != null) {
+      _needsRerun = true;
+      await running;
+      return;
+    }
     await syncNow();
   }
 
-  void _scheduled() {
-    if (_issue != null) return; // butuh tindakan pengguna; repository dibuat ulang setelah login
+  void _scheduled({bool requestRerun = false}) {
+    if (_disposed || _issue != null) return; // butuh tindakan pengguna; repository dibuat ulang setelah login
     final next = _nextAllowedAt;
     if (next != null && clock.now().isBefore(next)) return;
+    if (_running != null) {
+      if (requestRerun) _needsRerun = true;
+      return;
+    }
     unawaited(syncNow());
   }
 
+  Future<void> _runLoop() async {
+    try {
+      do {
+        _needsRerun = false;
+        await _runOnce();
+      } while (_needsRerun && !_disposed && _issue == null && !_isOffline);
+    } finally {
+      _running = null;
+    }
+  }
+
   Future<void> _runOnce() async {
+    if (_disposed) return;
     _isSyncing = true;
-    _flagChanges.add(null);
+    _emitFlagChange();
     try {
       final outcome = await _engine.run();
+      if (_disposed) return;
       _issue = outcome.issue;
       _isOffline = outcome.offline;
       if (outcome.offline) {
@@ -176,11 +214,19 @@ class DriftSyncRepository implements SyncRepository {
         _nextAllowedAt = null;
       }
     } on Object catch (error, stack) {
-      // Kesalahan tak terduga (bug/data aneh): jangan menjatuhkan app, catat, coba lagi nanti.
-      developer.log('Sinkronisasi gagal tak terduga', error: error, stackTrace: stack, name: 'stokflow.sync');
+      if (_disposed) return;
+      // Kesalahan tak terduga (bug/data aneh): jangan menjatuhkan app, catat tipe error saja
+      // (tanpa objek mentah seperti DioException yang bisa membawa header Authorization).
+      developer.log('Sinkronisasi gagal tak terduga (${error.runtimeType})', stackTrace: stack, name: 'stokflow.sync');
       _scheduleBackoff();
     } finally {
       _isSyncing = false;
+      _emitFlagChange();
+    }
+  }
+
+  void _emitFlagChange() {
+    if (!_disposed && !_flagChanges.isClosed) {
       _flagChanges.add(null);
     }
   }

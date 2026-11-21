@@ -37,8 +37,9 @@ void main() {
       expect(syncErrorMessage('DUPLICATE_BARCODE'), contains('Barcode'));
     });
 
-    test('kode tidak dikenal menyertakan kodenya, null menjadi pesan umum', () {
-      expect(syncErrorMessage('ANEH'), 'Gagal sinkron (ANEH).');
+    test('kode tidak dikenal disanitasi tanpa membocorkan kode mentah, null menjadi pesan umum', () {
+      expect(syncErrorMessage('ANEH'), 'Gagal sinkron. Coba lagi nanti.');
+      expect(syncErrorMessage('PRISMA_P2002_INTERNAL'), 'Gagal sinkron. Coba lagi nanti.');
       expect(syncErrorMessage(null), 'Gagal sinkron.');
     });
   });

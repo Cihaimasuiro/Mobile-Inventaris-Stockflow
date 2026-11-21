@@ -29,6 +29,8 @@ Thumbs.db
 *.cer
 *.jks
 *.keystore
+key.properties
+android/key.properties
 secrets.json
 google-services.json
 GoogleService-Info.plist

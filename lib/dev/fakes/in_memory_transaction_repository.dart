@@ -31,6 +31,20 @@ class InMemoryTransactionRepository implements TransactionRepository {
   });
 
   @override
+  Stream<String> watchNextTransactionNumber() => _backend.watch(() {
+    final session = _session();
+    final year = clock.now().toLocal().year;
+    final prefix = transactionNumberPrefix(session.businessCode, year);
+    final seq =
+        maxSequence(
+          prefix,
+          _backend.transactions.where((t) => t.businessId == session.businessId).map((t) => t.number),
+        ) +
+        1;
+    return formatTransactionNumber(session.businessCode, year, seq);
+  }).distinct();
+
+  @override
   Future<StockTransaction> createTransaction(NewTransaction input) async {
     final session = _session();
     if (_backend.statusOf(session.businessId) != BusinessStatus.active) {

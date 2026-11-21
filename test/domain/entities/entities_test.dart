@@ -76,13 +76,35 @@ void main() {
     });
   });
 
-  test('AuthSession sama jika user, bisnis, dan kode sama', () {
+  test('AuthSession membandingkan semua field (termasuk userName dan businessName)', () {
     const a = AuthSession(userId: 'u', userName: 'A', businessId: 'b', businessCode: 'TMJ01', businessName: 'X');
-    const b = AuthSession(userId: 'u', userName: 'Lain', businessId: 'b', businessCode: 'TMJ01', businessName: 'Y');
-    const c = AuthSession(userId: 'u2', userName: 'A', businessId: 'b', businessCode: 'TMJ01', businessName: 'X');
-    expect(a, b);
-    expect(a.hashCode, b.hashCode);
-    expect(a == c, isFalse);
+    const same = AuthSession(userId: 'u', userName: 'A', businessId: 'b', businessCode: 'TMJ01', businessName: 'X');
+    const diffUserName = AuthSession(
+      userId: 'u',
+      userName: 'Lain',
+      businessId: 'b',
+      businessCode: 'TMJ01',
+      businessName: 'X',
+    );
+    const diffBizName = AuthSession(
+      userId: 'u',
+      userName: 'A',
+      businessId: 'b',
+      businessCode: 'TMJ01',
+      businessName: 'Y',
+    );
+    const diffUserId = AuthSession(
+      userId: 'u2',
+      userName: 'A',
+      businessId: 'b',
+      businessCode: 'TMJ01',
+      businessName: 'X',
+    );
+    expect(a, same);
+    expect(a.hashCode, same.hashCode);
+    expect(a == diffUserName, isFalse);
+    expect(a == diffBizName, isFalse);
+    expect(a == diffUserId, isFalse);
   });
 
   test('StockTransaction menghitung itemCount dan totalQuantity', () {

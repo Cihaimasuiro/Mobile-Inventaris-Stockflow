@@ -32,7 +32,7 @@ SELECT
       '''
 SELECT COALESCE(SUM(CASE t.type WHEN 'STOCK_IN' THEN i.quantity ELSE -i.quantity END), 0) AS delta
 FROM stock_transaction_items i
-JOIN stock_transactions t ON t.id = i.transaction_id
+JOIN stock_transactions t ON t.id = i.transaction_id AND t.business_id = i.business_id
 WHERE i.business_id = ? AND i.product_id = ? AND t.sync_status IN ('PENDING', 'FAILED')
 ''',
       variables: [Variable.withString(businessId), Variable.withString(productId)],

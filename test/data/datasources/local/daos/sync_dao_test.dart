@@ -134,4 +134,60 @@ void main() {
     expect(row.lastSyncedAt?.toUtc(), at);
     expect(row.syncErrorCode, isNull);
   });
+
+  group('SyncQueueDao', () {
+    test('markProductFailed CAS guard: tidak menimpa edit baru, tapi menandai FAILED jika updatedAt cocok', () async {
+      final t1 = DateTime.utc(2026, 11, 19, 3);
+      final t2 = DateTime.utc(2026, 11, 19, 4);
+
+      final id = await withClock(Clock.fixed(t1), () => newProduct(5));
+      final pushed = (await db.productDao.getById('biz-a', id))!;
+
+      // Simulasi edit baru pengguna saat push lama masih in-flight.
+      await withClock(Clock.fixed(t2), () async {
+        await products.update(id, const ProductInput(name: 'Kopi Diedit', unit: 'pcs', sellingPrice: 1200));
+      });
+
+      // Penolakan push lama (updatedAt = t1) tidak boleh menimpa edit baru (updatedAt = t2).
+      await db.syncQueueDao.markProductFailed('biz-a', id, 'DUPLICATE_BARCODE', pushedUpdatedAt: pushed.updatedAt);
+      var row = (await db.productDao.getById('biz-a', id))!;
+      expect(row.syncStatus, SyncStatus.pending);
+      expect(row.syncErrorCode, isNull);
+
+      // Penolakan dengan updatedAt terbaru (t2) barulah menandai FAILED.
+      await db.syncQueueDao.markProductFailed('biz-a', id, 'DUPLICATE_BARCODE', pushedUpdatedAt: row.updatedAt);
+      row = (await db.productDao.getById('biz-a', id))!;
+      expect(row.syncStatus, SyncStatus.failed);
+      expect(row.syncErrorCode, 'DUPLICATE_BARCODE');
+    });
+
+    test('eligibleTransactionIds hanya memilih transaksi milik bisnis yang diminta dan produk sudah dikenal', () async {
+      final idA = await newProduct(10);
+      final trxA = await move(idA, TransactionType.stockIn, 2);
+      final productsB = DriftProductRepository(db, _b);
+      final trxRepoB = DriftTransactionRepository(db, _b);
+      final idB = (await productsB.create(
+        const ProductInput(name: 'Teh B', unit: 'pcs', sellingPrice: 2000),
+        initialStock: 5,
+      )).id;
+      final trxB = (await trxRepoB.createTransaction(
+        NewTransaction(
+          type: TransactionType.stockIn,
+          items: [NewTransactionItem(productId: idB, quantity: 1)],
+        ),
+      )).id;
+
+      // Sebelum produk di-sync, belum eligible.
+      expect(await db.syncQueueDao.eligibleTransactionIds('biz-a'), isEmpty);
+
+      final rowA = (await db.productDao.getById('biz-a', idA))!;
+      final rowB = (await db.productDao.getById('biz-b', idB))!;
+      final at = DateTime.utc(2026, 11, 19, 3);
+      await db.syncQueueDao.markProductSynced('biz-a', idA, at, pushedUpdatedAt: rowA.updatedAt);
+      await db.syncQueueDao.markProductSynced('biz-b', idB, at, pushedUpdatedAt: rowB.updatedAt);
+
+      expect(await db.syncQueueDao.eligibleTransactionIds('biz-a'), [trxA]);
+      expect(await db.syncQueueDao.eligibleTransactionIds('biz-b'), [trxB]);
+    });
+  });
 }

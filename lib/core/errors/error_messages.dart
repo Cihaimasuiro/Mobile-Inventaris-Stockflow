@@ -16,6 +16,6 @@ String syncErrorMessage(String? code) {
     'BUSINESS_INACTIVE' => 'Layanan toko tidak aktif.',
     'VALIDATION' => 'Data ditolak server karena tidak valid.',
     null => 'Gagal sinkron.',
-    _ => 'Gagal sinkron ($code).',
+    _ => 'Gagal sinkron. Coba lagi nanti.',
   };
 }

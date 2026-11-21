@@ -6,7 +6,7 @@ import 'stock_transactions.dart';
 
 /// Item transaksi. Status sync mengikuti header.
 @DataClassName('StockTransactionItemRow')
-@TableIndex(name: 'ix_items_trx', columns: {#transactionId})
+@TableIndex(name: 'ix_items_trx', columns: {#businessId, #transactionId})
 @TableIndex(name: 'ix_items_product', columns: {#businessId, #productId})
 class StockTransactionItems extends Table {
   TextColumn get id => text()();
