@@ -1,0 +1,369 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:stokflow/core/di/providers.dart';
+import 'package:stokflow/core/errors/app_exception.dart';
+import 'package:stokflow/core/router/app_router.dart';
+import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/core/utils/date_formatter.dart';
+import 'package:stokflow/dev/fakes/demo_seed.dart';
+import 'package:stokflow/dev/fakes/fake_backend.dart';
+import 'package:stokflow/dev/fakes/in_memory_auth_repository.dart';
+import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
+import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/sync_summary.dart';
+import 'package:stokflow/domain/repositories/auth_repository.dart';
+import 'package:stokflow/domain/repositories/sync_repository.dart';
+import 'package:stokflow/presentation/profile/profile_screen.dart';
+import 'package:stokflow/presentation/shared/product_monogram.dart';
+
+class _StubAuthRepository implements AuthRepository {
+  _StubAuthRepository(this.session);
+
+  AuthSession? session;
+  int logoutCalls = 0;
+
+  @override
+  Stream<AuthSession?> watchSession() => Stream.value(session);
+
+  @override
+  Future<AuthSession> login({required String identifier, required String password}) => throw UnimplementedError();
+
+  @override
+  Future<AuthSession> register(RegisterInput input) => throw UnimplementedError();
+
+  @override
+  Future<void> logout() async {
+    logoutCalls++;
+    session = null;
+  }
+}
+
+class _StubSyncRepository implements SyncRepository {
+  _StubSyncRepository(SyncSummary initial, {this.syncError, this.retryError}) : _current = initial;
+
+  SyncSummary _current;
+  final Object? syncError;
+  final Object? retryError;
+  int syncCalls = 0;
+  int retryCalls = 0;
+
+  final StreamController<SyncSummary> _controller = StreamController<SyncSummary>.broadcast();
+
+  void emit(SyncSummary next) {
+    _current = next;
+    _controller.add(next);
+  }
+
+  void dispose() => unawaited(_controller.close());
+
+  @override
+  Stream<SyncSummary> watchSummary() async* {
+    yield _current;
+    yield* _controller.stream;
+  }
+
+  @override
+  Future<void> syncNow() async {
+    syncCalls++;
+    if (syncError != null) throw syncError!;
+  }
+
+  @override
+  Future<void> retryFailed() async {
+    retryCalls++;
+    if (retryError != null) throw retryError!;
+  }
+}
+
+Future<void> _pumpProfile(
+  WidgetTester tester, {
+  AuthSession? session = kDemoSession,
+  SyncSummary summary = const SyncSummary(initialPullDone: true),
+  AuthRepository? authRepo,
+  SyncRepository? syncRepo,
+  Size surfaceSize = const Size(390, 844),
+}) async {
+  tester.view
+    ..physicalSize = surfaceSize
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  final ownedSync = syncRepo == null ? _StubSyncRepository(summary) : null;
+  if (ownedSync != null) {
+    addTearDown(ownedSync.dispose);
+  }
+  final effectiveSync = syncRepo ?? ownedSync!;
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(authRepo ?? _StubAuthRepository(session)),
+        syncRepositoryProvider.overrideWithValue(effectiveSync),
+      ],
+      child: MaterialApp(theme: buildAppTheme(), home: const ProfileScreen()),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('Store identity card', () {
+    testWidgets('menampilkan monogram, nama toko, kode toko, pemilik, dan chip Aktif', (tester) async {
+      await _pumpProfile(tester);
+
+      expect(find.text('Profil Bisnis'), findsOneWidget);
+      expect(find.byKey(const Key('profile-store-card')), findsOneWidget);
+      expect(find.byType(ProductMonogram), findsOneWidget);
+      expect(find.text(kDemoSession.businessName), findsOneWidget);
+      expect(find.text('Kode Toko: ${kDemoSession.businessCode}'), findsOneWidget);
+      expect(find.text('Pemilik: ${kDemoSession.userName} (Owner)'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-business-status')), matching: find.text('Aktif')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('menampilkan chip Nonaktif saat status layanan toko tidak aktif', (tester) async {
+      await _pumpProfile(tester, summary: const SyncSummary(initialPullDone: true, issue: SyncIssue.businessInactive));
+
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-business-status')), matching: find.text('Nonaktif')),
+        findsOneWidget,
+      );
+      expect(find.text('Layanan toko tidak aktif. Sinkronisasi dihentikan.'), findsOneWidget);
+    });
+  });
+
+  group('Sync & offline-first status card', () {
+    testWidgets('menampilkan Belum pernah saat lastSyncedAt null dan 0 data saat tersinkron', (tester) async {
+      await _pumpProfile(tester, summary: const SyncSummary(initialPullDone: true));
+
+      expect(find.byKey(const Key('profile-sync-card')), findsOneWidget);
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-sync-state')), matching: find.text('Tersinkron')),
+        findsOneWidget,
+      );
+      expect(tester.widget<Text>(find.byKey(const Key('profile-last-synced'))).data, 'Belum pernah');
+      expect(tester.widget<Text>(find.byKey(const Key('profile-pending-count'))).data, '0 data');
+      expect(tester.widget<Text>(find.byKey(const Key('profile-failed-count'))).data, '0 data');
+      expect(find.byKey(const Key('profile-retry-failed')), findsNothing);
+    });
+
+    testWidgets('menampilkan waktu sinkron terakhir terformat, jumlah pending, dan jumlah gagal', (tester) async {
+      final moment = DateTime(2026, 11, 18, 9, 43);
+      await _pumpProfile(
+        tester,
+        summary: SyncSummary(initialPullDone: true, lastSyncedAt: moment, pendingCount: 3, failedCount: 2),
+      );
+
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-sync-state')), matching: find.text('Gagal sinkron')),
+        findsOneWidget,
+      );
+      expect(tester.widget<Text>(find.byKey(const Key('profile-last-synced'))).data, formatFullDateTime(moment));
+      expect(tester.widget<Text>(find.byKey(const Key('profile-pending-count'))).data, '3 data');
+      expect(tester.widget<Text>(find.byKey(const Key('profile-failed-count'))).data, '2 data');
+      expect(find.byKey(const Key('profile-retry-failed')), findsOneWidget);
+    });
+
+    testWidgets('menampilkan status Menunggu sinkron dan Offline sesuai kondisi', (tester) async {
+      final sync = _StubSyncRepository(const SyncSummary(initialPullDone: true, pendingCount: 2));
+      addTearDown(sync.dispose);
+      await _pumpProfile(tester, syncRepo: sync);
+
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-sync-state')), matching: find.text('Menunggu sinkron')),
+        findsOneWidget,
+      );
+
+      sync.emit(const SyncSummary(initialPullDone: true, isOffline: true, pendingCount: 2));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-sync-state')), matching: find.text('Offline')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('tombol Sinkronkan Sekarang memanggil syncNow dan nonaktif + spinner saat isSyncing', (tester) async {
+      final sync = _StubSyncRepository(const SyncSummary(initialPullDone: true, pendingCount: 1));
+      addTearDown(sync.dispose);
+      await _pumpProfile(tester, syncRepo: sync);
+
+      final syncButtonFinder = find.byKey(const Key('profile-sync-now'));
+      expect(tester.widget<FilledButton>(syncButtonFinder).onPressed, isNotNull);
+
+      await tester.tap(syncButtonFinder);
+      await tester.pump();
+      expect(sync.syncCalls, 1);
+
+      sync.emit(const SyncSummary(initialPullDone: true, pendingCount: 1, isSyncing: true));
+      await tester.pump();
+
+      expect(tester.widget<FilledButton>(syncButtonFinder).onPressed, isNull);
+      expect(find.descendant(of: syncButtonFinder, matching: find.byType(CircularProgressIndicator)), findsOneWidget);
+    });
+
+    testWidgets('tombol Coba Lagi Data Gagal memanggil retryFailed saat ada data gagal', (tester) async {
+      final sync = _StubSyncRepository(const SyncSummary(initialPullDone: true, failedCount: 1));
+      addTearDown(sync.dispose);
+      await _pumpProfile(tester, syncRepo: sync);
+
+      final retryFinder = find.byKey(const Key('profile-retry-failed'));
+      expect(retryFinder, findsOneWidget);
+
+      await tester.tap(retryFinder);
+      await tester.pump();
+      expect(sync.retryCalls, 1);
+    });
+
+    testWidgets('error saat syncNow atau retryFailed ditampilkan lewat SnackBar via messageOf', (tester) async {
+      final sync = _StubSyncRepository(
+        const SyncSummary(initialPullDone: true, failedCount: 1),
+        syncError: const NetworkException(),
+        retryError: StateError('rahasia internal'),
+      );
+      addTearDown(sync.dispose);
+      await _pumpProfile(tester, syncRepo: sync);
+
+      await tester.tap(find.byKey(const Key('profile-sync-now')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tidak ada koneksi internet.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('profile-retry-failed')));
+      await tester.pumpAndSettle();
+      expect(find.text('Terjadi kesalahan tak terduga.'), findsOneWidget);
+      expect(find.textContaining('rahasia internal'), findsNothing);
+    });
+  });
+
+  group('Account & logout flow', () {
+    testWidgets('Keluar dari Akun menampilkan peringatan saat ada data belum tersinkron', (tester) async {
+      final backend = FakeBackend();
+      await seedDemoData(backend); // 1 PENDING + 1 FAILED
+      final sync = InMemorySyncRepository(backend, backend.requireSession);
+
+      await _pumpProfile(tester, authRepo: InMemoryAuthRepository(backend), syncRepo: sync);
+
+      expect(
+        find.text('Semua data tersimpan aman di HP dan tersinkron otomatis saat koneksi tersedia.'),
+        findsOneWidget,
+      );
+
+      final logoutBtn = find.byKey(const Key('profile-logout'));
+      await tester.ensureVisible(logoutBtn);
+      await tester.tap(logoutBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('logout-warning')), findsOneWidget);
+      expect(find.textContaining('1 menunggu sinkron dan 1 gagal'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('logout-cancel')));
+      await tester.pumpAndSettle();
+      expect(backend.session, isNotNull);
+
+      await tester.tap(logoutBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('logout-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(backend.session, isNull);
+      expect(backend.transactions, isNotEmpty);
+    });
+
+    testWidgets('Keluar dari Akun menampilkan konfirmasi ringkas saat semua data sudah tersinkron', (tester) async {
+      final backend = FakeBackend();
+      await seedDemoData(backend);
+      backend.markAllSynced(kDemoSession.businessId);
+      final sync = InMemorySyncRepository(backend, backend.requireSession);
+
+      await _pumpProfile(tester, authRepo: InMemoryAuthRepository(backend), syncRepo: sync);
+
+      final logoutBtn = find.byKey(const Key('profile-logout'));
+      await tester.ensureVisible(logoutBtn);
+      await tester.tap(logoutBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('logout-warning')), findsNothing);
+      expect(find.byKey(const Key('logout-synced-confirm')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('logout-confirm')));
+      await tester.pumpAndSettle();
+      expect(backend.session, isNull);
+    });
+  });
+
+  group('Responsive, accessibility & navigation', () {
+    testWidgets('tidak overflow pada layar sempit 320x568 termasuk nama panjang & aksi gagal', (tester) async {
+      const longSession = AuthSession(
+        userId: 'u-1',
+        userName: 'Budi Santoso Prakoso Wijaya',
+        businessId: 'b-1',
+        businessCode: 'TMJ0123456',
+        businessName: 'Toko Kelontong Maju Jaya Sejahtera Abadi',
+      );
+      await _pumpProfile(
+        tester,
+        session: longSession,
+        summary: SyncSummary(
+          initialPullDone: true,
+          lastSyncedAt: DateTime(2026, 11, 18, 9, 43),
+          pendingCount: 12,
+          failedCount: 3,
+          issue: SyncIssue.businessInactive,
+        ),
+        surfaceSize: const Size(320, 568),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byKey(const Key('profile-sync-now'))).height, greaterThanOrEqualTo(kMinTouchTarget));
+      expect(
+        tester.getSize(find.byKey(const Key('profile-retry-failed'))).height,
+        greaterThanOrEqualTo(kMinTouchTarget),
+      );
+      final logoutFinder = find.byKey(const Key('profile-logout'));
+      await tester.ensureVisible(logoutFinder);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(logoutFinder).height, greaterThanOrEqualTo(kMinTouchTarget));
+    });
+
+    testWidgets('tombol kembali mengarah ke beranda saat dibuka langsung via route', (tester) async {
+      final router = GoRouter(
+        initialLocation: AppRoutes.profile,
+        routes: [
+          GoRoute(
+            path: AppRoutes.home,
+            builder: (_, _) => const Scaffold(body: Text('Beranda')),
+          ),
+          GoRoute(path: AppRoutes.profile, builder: (_, _) => const ProfileScreen()),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      final sync = _StubSyncRepository(const SyncSummary(initialPullDone: true));
+      addTearDown(sync.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(_StubAuthRepository(kDemoSession)),
+            syncRepositoryProvider.overrideWithValue(sync),
+          ],
+          child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Beranda'), findsOneWidget);
+    });
+  });
+}

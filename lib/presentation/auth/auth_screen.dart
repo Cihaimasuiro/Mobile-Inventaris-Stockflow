@@ -21,6 +21,16 @@ class AuthScreen extends ConsumerStatefulWidget {
 
 enum _Mode { login, register }
 
+/// Pilihan jenis usaha UMKM saat registrasi (PRD Sec 7 & 13.1).
+const List<(String value, String label)> kBusinessTypes = [
+  ('ritel', 'Ritel / Kelontong'),
+  ('fnb', 'Kuliner / F&B'),
+  ('grosir', 'Grosir / Agen'),
+  ('fashion', 'Fashion & Aksesoris'),
+  ('bangunan', 'Bangunan & Elektronik'),
+  ('lainnya', 'Lainnya'),
+];
+
 /// Email (ada `@` dan domain) atau nomor HP (9-15 digit; spasi, `-`, `+` diabaikan).
 bool looksLikeEmailOrPhone(String raw) {
   final v = raw.trim();
@@ -36,6 +46,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _businessCode = TextEditingController();
 
   _Mode _mode = _Mode.login;
+  String _businessType = kBusinessTypes.first.$1;
   bool _showPassword = false;
   bool _submitting = false;
   Map<String, String> _fieldErrors = const {};
@@ -105,11 +116,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             password: _password.text,
             businessName: _businessName.text.trim(),
             businessCode: _businessCode.text,
+            businessType: _businessType,
           ),
         );
       }
     } on ValidationException catch (e) {
-      const visible = {'identifier', 'password', 'name', 'businessName', 'businessCode'};
+      const visible = {'identifier', 'password', 'name', 'businessName', 'businessCode', 'businessType'};
       final onFields = {
         for (final entry in e.fieldErrors.entries)
           if (visible.contains(entry.key)) entry.key: entry.value,
@@ -244,6 +256,22 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         formatters: [LengthLimitingTextInputFormatter(120)],
                         textInputAction: TextInputAction.next,
                         onChanged: (_) => _clearFieldError('businessName'),
+                      ),
+                      const SizedBox(height: 12),
+                      _BusinessTypeDropdown(
+                        value: _businessType,
+                        error: _fieldErrors['businessType'],
+                        enabled: !_submitting,
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(() {
+                            _businessType = value;
+                            if (_fieldErrors.containsKey('businessType')) {
+                              _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('businessType');
+                            }
+                            _formError = null;
+                          });
+                        },
                       ),
                       const SizedBox(height: 12),
                       _LabeledField(
@@ -473,6 +501,51 @@ class _LabeledField extends StatelessWidget {
             suffixIcon: suffix,
             suffixIconConstraints: const BoxConstraints(minHeight: kMinTouchTarget),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BusinessTypeDropdown extends StatelessWidget {
+  const _BusinessTypeDropdown({required this.value, required this.onChanged, this.error, this.enabled = true});
+
+  final String value;
+  final ValueChanged<String?> onChanged;
+  final String? error;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Jenis Usaha',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSoft),
+        ),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<String>(
+          key: const Key('auth-business-type'),
+          initialValue: value,
+          isExpanded: true,
+          itemHeight: kControlHeight,
+          icon: Icon(Icons.keyboard_arrow_down, color: enabled ? AppColors.inkSoft : AppColors.subtle),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: enabled ? AppColors.ink : AppColors.muted),
+          decoration: InputDecoration(
+            errorText: error,
+            filled: true,
+            fillColor: enabled ? AppColors.white : AppColors.surfaceAlt,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+          ),
+          items: [
+            for (final (code, label) in kBusinessTypes)
+              DropdownMenuItem<String>(
+                value: code,
+                child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: enabled ? onChanged : null,
         ),
       ],
     );

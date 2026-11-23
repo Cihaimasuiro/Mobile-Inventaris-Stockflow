@@ -25,6 +25,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  bool _showArchived = false;
 
   @override
   void dispose() {
@@ -53,7 +54,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final session = ref.watch(sessionProvider).value;
     final syncSummary = ref.watch(syncSummaryProvider).value;
     final allProducts = ref.watch(productListProvider('')).value ?? const <Product>[];
-    final filteredProducts = ref.watch(productListProvider(_query));
+    final filteredProducts = ref.watch(productCatalogProvider((query: _query, includeArchived: _showArchived)));
 
     final productCount = allProducts.length;
     final totalUnits = allProducts.fold<int>(0, (sum, p) => sum + p.currentStock);
@@ -72,6 +73,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onClearSearch: _clearSearch,
             onScanTap: () => context.push(AppRoutes.scan),
             onSyncTap: _triggerSync,
+            onProfileTap: () => context.push(AppRoutes.profile),
             onLogoutTap: () => confirmAndLogout(context, ref),
           ),
           _QuickActionsBar(
@@ -82,30 +84,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onSync: _triggerSync,
           ),
           const SyncStatusLine(),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Row(
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Text(
-                    'Stok Barang Terkini',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Stok Barang Terkini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+                      ),
+                      SizedBox(height: 1),
+                      Text(
+                        'Ketuk untuk detail',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    ],
                   ),
                 ),
-                SizedBox(width: 8),
-                Flexible(
-                  flex: 2,
-                  child: Text(
-                    'Ketuk untuk detail',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
-                  ),
-                ),
+                const SizedBox(width: 8),
+                _ArchivedToggle(selected: _showArchived, onTap: () => setState(() => _showArchived = !_showArchived)),
               ],
             ),
           ),
@@ -162,6 +167,7 @@ class _HomeHeader extends StatelessWidget {
     required this.onClearSearch,
     required this.onScanTap,
     required this.onSyncTap,
+    required this.onProfileTap,
     required this.onLogoutTap,
   });
 
@@ -175,6 +181,7 @@ class _HomeHeader extends StatelessWidget {
   final VoidCallback onClearSearch;
   final VoidCallback onScanTap;
   final VoidCallback onSyncTap;
+  final VoidCallback onProfileTap;
   final VoidCallback onLogoutTap;
 
   @override
@@ -318,28 +325,60 @@ class _HomeHeader extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      storeLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.primaryTint, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$productCount Produk • $totalUnits Total Unit',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                child: Semantics(
+                  button: true,
+                  hint: 'Buka profil toko',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: const Key('home-profile'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onProfileTap,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      storeLine,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: AppColors.primaryTint,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(Icons.chevron_right, size: 16, color: AppColors.white.withValues(alpha: 0.7)),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$productCount Produk • $totalUnits Total Unit',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppColors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
               IconButton(
@@ -352,6 +391,58 @@ class _HomeHeader extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ArchivedToggle extends StatelessWidget {
+  const _ArchivedToggle({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = selected ? AppColors.inkSoft : AppColors.white;
+    final fg = selected ? AppColors.white : AppColors.inkSoft;
+    final border = selected ? AppColors.inkSoft : AppColors.lineStrong;
+
+    return Semantics(
+      button: true,
+      toggled: selected,
+      label: 'Tampilkan produk arsip',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: const Key('home-toggle-archived'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(selected ? Icons.inventory_2 : Icons.inventory_2_outlined, size: 14, color: fg),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Arsip',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

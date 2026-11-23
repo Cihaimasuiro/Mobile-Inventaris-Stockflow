@@ -36,6 +36,31 @@ class _ThrowingAuthRepository implements AuthRepository {
   Future<void> logout() async {}
 }
 
+class _RecordingAuthRepository implements AuthRepository {
+  RegisterInput? lastRegister;
+
+  @override
+  Stream<AuthSession?> watchSession() => Stream.value(null);
+
+  @override
+  Future<AuthSession> login({required String identifier, required String password}) async => kDemoSession;
+
+  @override
+  Future<AuthSession> register(RegisterInput input) async {
+    lastRegister = input;
+    return AuthSession(
+      userId: 'u-new',
+      userName: input.name,
+      businessId: 'b-new',
+      businessCode: input.businessCode,
+      businessName: input.businessName,
+    );
+  }
+
+  @override
+  Future<void> logout() async {}
+}
+
 Future<void> _enter(WidgetTester tester, String key, String text) async {
   final finder = find.byKey(Key(key));
   await tester.ensureVisible(finder);
@@ -291,6 +316,69 @@ void main() {
       await _openRegister(tester);
 
       expect(find.text('Nomor HP atau email wajib diisi.'), findsNothing);
+    });
+
+    testWidgets('dropdown Jenis Usaha tampil di tab Daftar, dapat diubah, dan dikirim ke RegisterInput', (
+      tester,
+    ) async {
+      final repo = _RecordingAuthRepository();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(theme: buildAppTheme(), home: const AuthScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('auth-business-type')), findsNothing);
+
+      await _openRegister(tester);
+
+      final dropdownFinder = find.byKey(const Key('auth-business-type'));
+      expect(dropdownFinder, findsOneWidget);
+      expect(find.text('Jenis Usaha'), findsOneWidget);
+      expect(find.text('Ritel / Kelontong'), findsOneWidget);
+
+      await _enter(tester, 'auth-name', 'Sari');
+      await _enter(tester, 'auth-identifier', '081298765432');
+      await _enter(tester, 'auth-password', 'rahasia1');
+      await _enter(tester, 'auth-business-name', 'Kedai Kopi Sari');
+
+      await tester.ensureVisible(dropdownFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(dropdownFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kuliner / F&B').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kuliner / F&B'), findsOneWidget);
+
+      await _enter(tester, 'auth-business-code', 'kks01');
+      await _submit(tester);
+
+      expect(repo.lastRegister, isNotNull);
+      expect(repo.lastRegister!.businessType, 'fnb');
+      expect(repo.lastRegister!.businessCode, 'KKS01');
+      expect(repo.lastRegister!.businessName, 'Kedai Kopi Sari');
+    });
+
+    testWidgets('tab Daftar tidak overflow pada layar sempit 320x568', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [authRepositoryProvider.overrideWithValue(_RecordingAuthRepository())],
+          child: MaterialApp(theme: buildAppTheme(), home: const AuthScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openRegister(tester);
+
+      expect(find.byKey(const Key('auth-business-type')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -7,6 +7,7 @@ import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
 import 'package:stokflow/presentation/history/transaction_tile.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
@@ -23,10 +24,69 @@ class HistoryScreen extends ConsumerStatefulWidget {
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   /// `null` = ALL.
   TransactionType? _filter;
+  int _limit = kHistoryPageSize;
+  int _loadedLimit = kHistoryPageSize;
+  List<StockTransaction>? _cachedRawItems;
+
+  void _onFilterChanged(TransactionType? type) {
+    if (type == _filter) return;
+    setState(() {
+      _filter = type;
+      _limit = kHistoryPageSize;
+      _loadedLimit = kHistoryPageSize;
+      _cachedRawItems = null;
+    });
+  }
+
+  void _loadMore() => setState(() => _limit += kHistoryPageSize);
 
   @override
   Widget build(BuildContext context) {
-    final transactions = ref.watch(transactionListProvider(_filter));
+    final transactions = ref.watch(paginatedTransactionListProvider((type: _filter, limit: _limit + 1)));
+    final latestItems = transactions.value;
+    if (latestItems != null) {
+      _cachedRawItems = latestItems;
+      _loadedLimit = _limit;
+    }
+    final rawItems = latestItems ?? _cachedRawItems;
+    final effectiveLimit = latestItems != null ? _limit : _loadedLimit;
+    final isLoadingMore = transactions.isLoading && rawItems != null;
+
+    Widget content;
+    if (transactions.hasError) {
+      content = Center(child: Text(messageOf(transactions.error!)));
+    } else if (rawItems == null) {
+      content = const Center(child: CircularProgressIndicator());
+    } else if (rawItems.isEmpty) {
+      content = _EmptyHistory(filter: _filter);
+    } else {
+      final hasMore = rawItems.length > effectiveLimit;
+      final items = hasMore ? rawItems.sublist(0, effectiveLimit) : rawItems;
+      content = ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        itemCount: items.length + (hasMore ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          if (index == items.length) {
+            return OutlinedButton(
+              key: const Key('history-load-more'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
+              onPressed: isLoadingMore ? null : _loadMore,
+              child: isLoadingMore
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Muat lebih banyak'),
+            );
+          }
+          final transaction = items[index];
+          return TransactionTile(
+            key: ValueKey('tx-${transaction.id}'),
+            transaction: transaction,
+            onTap: () => context.push(AppRoutes.transaction(transaction.id)),
+          );
+        },
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('Riwayat Stok'), actions: const [_SyncNowButton(), SizedBox(width: 12)]),
       body: Column(
@@ -36,27 +96,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: _FilterBar(selected: _filter, onChanged: (type) => setState(() => _filter = type)),
+              child: _FilterBar(selected: _filter, onChanged: _onFilterChanged),
             ),
           ),
-          Expanded(
-            child: transactions.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text(messageOf(error))),
-              data: (items) => items.isEmpty
-                  ? _EmptyHistory(filter: _filter)
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                      itemCount: items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) => TransactionTile(
-                        key: ValueKey('tx-${items[index].id}'),
-                        transaction: items[index],
-                        onTap: () => context.push(AppRoutes.transaction(items[index].id)),
-                      ),
-                    ),
-            ),
-          ),
+          Expanded(child: content),
         ],
       ),
     );

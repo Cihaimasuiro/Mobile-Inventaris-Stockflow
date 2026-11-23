@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
@@ -122,7 +123,11 @@ class _DetailBody extends ConsumerWidget {
           children: [
             for (var i = 0; i < t.items.length; i++) ...[
               if (i > 0) const Divider(height: 1, color: AppColors.line),
-              _ItemRow(item: t.items[i], type: t.type),
+              _ItemRow(
+                item: t.items[i],
+                type: t.type,
+                onTap: () => context.push(AppRoutes.product(t.items[i].productId)),
+              ),
             ],
           ],
         ),
@@ -234,11 +239,12 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.white,
+    return Material(
+      color: AppColors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(kRadius),
-        border: Border.all(color: AppColors.line),
+        side: const BorderSide(color: AppColors.line),
       ),
       child: Column(children: children),
     );
@@ -246,54 +252,68 @@ class _Card extends StatelessWidget {
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item, required this.type});
+  const _ItemRow({required this.item, required this.type, required this.onTap});
 
   final StockTransactionItem item;
   final TransactionType type;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          ProductMonogram(name: item.productName, size: 40, borderRadius: 8, soft: true),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Semantics(
+      button: true,
+      hint: 'Lihat detail produk',
+      child: InkWell(
+        key: Key('detail-item-${item.productId}'),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
               children: [
-                Text(
-                  item.productName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Modal: ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.muted,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                ProductMonogram(name: item.productName, size: 40, borderRadius: 8, soft: true),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.productName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Modal: ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                const SizedBox(width: 8),
+                Text(
+                  '${type.sign}${item.quantity} ${item.unit}',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: type.textColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right, size: 18, color: AppColors.subtle),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Text(
-            '${type.sign}${item.quantity} ${item.unit}',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: type.textColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

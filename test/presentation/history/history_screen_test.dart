@@ -1,5 +1,12 @@
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
+import 'package:stokflow/dev/fakes/in_memory_transaction_repository.dart';
+import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/presentation/history/history_screen.dart';
 import 'package:stokflow/presentation/history/transaction_tile.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 
@@ -134,5 +141,69 @@ void main() {
 
     expect(find.byType(ScannerScreen), findsOneWidget);
     expect(find.text('Scan Barcode'), findsOneWidget);
+  });
+
+  testWidgets('pagination menampilkan 50 transaksi awal lalu Muat lebih banyak memuat seluruh 55 transaksi (FR-21)', (
+    tester,
+  ) async {
+    final h = await pumpApp(tester, seeded: false);
+    final products = InMemoryProductRepository(h.backend, h.backend.requireSession);
+    final transactions = InMemoryTransactionRepository(h.backend, h.backend.requireSession);
+
+    final product = await products.create(
+      const ProductInput(name: 'Gula Pasir 1kg', unit: 'kg', sellingPrice: 18000, costPrice: 15000),
+      initialStock: 100,
+    );
+
+    final baseTime = DateTime.utc(2026, 1, 1, 8);
+    final ids = <String>[];
+    for (var i = 0; i < 55; i++) {
+      final tx = await withClock(
+        Clock.fixed(baseTime.add(Duration(minutes: i))),
+        () => transactions.createTransaction(
+          NewTransaction(
+            type: TransactionType.stockIn,
+            items: [NewTransactionItem(productId: product.id, quantity: 1)],
+          ),
+        ),
+      );
+      ids.add(tx.id);
+    }
+
+    await h.openHistory();
+
+    final historyListFinder = find.descendant(of: find.byType(HistoryScreen), matching: find.byType(ListView));
+    final historyScrollable = find.descendant(of: historyListFinder, matching: find.byType(Scrollable));
+
+    // Halaman pertama: 50 transaksi + 1 tombol Muat lebih banyak = 51 item.
+    expect(tester.widget<ListView>(historyListFinder).semanticChildCount, 51);
+    expect(find.byKey(ValueKey('tx-${ids.last}')), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.byKey(const Key('history-load-more')), 400, scrollable: historyScrollable);
+    await tester.pumpAndSettle();
+
+    final loadMore = find.byKey(const Key('history-load-more'));
+    expect(loadMore, findsOneWidget);
+    expect(find.text('Muat lebih banyak'), findsOneWidget);
+    expect(tester.getSize(loadMore).height, greaterThanOrEqualTo(kMinTouchTarget));
+    // Transaksi ke-50 terbaru (ids[5]) tampil; transaksi ke-51 (ids[4]) dan terlama (ids[0]) belum dimuat.
+    expect(find.byKey(ValueKey('tx-${ids[5]}')), findsOneWidget);
+    expect(find.byKey(ValueKey('tx-${ids[4]}')), findsNothing);
+    expect(find.byKey(ValueKey('tx-${ids.first}')), findsNothing);
+
+    await tester.tap(loadMore);
+    await tester.pumpAndSettle();
+
+    // Setelah dimuat semua: 55 transaksi, tombol Muat lebih banyak hilang.
+    expect(find.byKey(const Key('history-load-more')), findsNothing);
+    expect(tester.widget<ListView>(historyListFinder).semanticChildCount, 55);
+
+    await tester.scrollUntilVisible(find.byKey(ValueKey('tx-${ids.first}')), 300, scrollable: historyScrollable);
+    expect(find.byKey(ValueKey('tx-${ids.first}')), findsOneWidget);
+
+    // Mengganti filter mereset batas pagination kembali ke 50 transaksi.
+    await tester.tap(find.byKey(const Key('filter-in')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListView>(historyListFinder).semanticChildCount, 51);
   });
 }

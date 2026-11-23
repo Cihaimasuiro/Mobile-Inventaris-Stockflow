@@ -15,6 +15,7 @@ class ProductTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = product;
+    final isArchived = !p.isActive;
     final hasBarcode = p.skuBarcode != null && p.skuBarcode!.isNotEmpty;
 
     return Material(
@@ -32,7 +33,7 @@ class ProductTile extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                ProductMonogram(name: p.name),
+                ProductMonogram(name: p.name, backgroundColor: isArchived ? AppColors.muted : null),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -43,7 +44,11 @@ class ProductTile extends StatelessWidget {
                         p.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: isArchived ? AppColors.inkSoft : AppColors.ink,
+                        ),
                       ),
                       if (hasBarcode) ...[
                         const SizedBox(height: 2),
@@ -59,14 +64,40 @@ class ProductTile extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: 4),
-                      Text(
-                        formatRupiah(p.sellingPrice),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryText,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            formatRupiah(p.sellingPrice),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isArchived ? AppColors.muted : AppColors.primaryText,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          if (isArchived)
+                            Container(
+                              key: Key('product-archived-badge-${p.id}'),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceAlt,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppColors.line),
+                              ),
+                              child: const Text(
+                                'ARSIP',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.3,
+                                  color: AppColors.inkSoft,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -81,18 +112,19 @@ class ProductTile extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryTint,
+                          color: isArchived ? AppColors.surfaceAlt : AppColors.primaryTint,
                           borderRadius: BorderRadius.circular(999),
+                          border: isArchived ? Border.all(color: AppColors.line) : null,
                         ),
                         child: Text(
                           '${p.currentStock} ${p.unit}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.primaryText,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            color: isArchived ? AppColors.inkSoft : AppColors.primaryText,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),

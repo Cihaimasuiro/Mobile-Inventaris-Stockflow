@@ -10,16 +10,18 @@ import 'package:stokflow/presentation/catalog/home_screen.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/history/history_screen.dart';
 import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
+import 'package:stokflow/presentation/profile/profile_screen.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
 import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
-/// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 08).
+/// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 08 & Profil).
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String login = '/login';
   static const String home = '/home';
   static const String history = '/history';
+  static const String profile = '/profile';
   static const String scan = '/scan';
   static const String newProduct = '/products/new';
   static const String newTransaction = '/transactions/new';
@@ -70,6 +72,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootKey,
         builder: (_, state) => TransactionDetailScreen(transactionId: state.pathParameters['id']!),
       ),
+      GoRoute(path: AppRoutes.profile, parentNavigatorKey: rootKey, builder: (_, _) => const ProfileScreen()),
       GoRoute(
         path: AppRoutes.scan,
         parentNavigatorKey: rootKey,

@@ -75,6 +75,7 @@ Future<_HomeHarness> _pumpHome(
     initialLocation: AppRoutes.home,
     routes: [
       GoRoute(path: AppRoutes.home, builder: (_, _) => const HomeScreen()),
+      GoRoute(path: AppRoutes.profile, builder: (_, state) => stubRoute('PROFILE', state)),
       GoRoute(path: AppRoutes.scan, builder: (_, state) => stubRoute('SCAN', state)),
       GoRoute(path: AppRoutes.newProduct, builder: (_, state) => stubRoute('NEW_PRODUCT', state)),
       GoRoute(path: '/products/:id', builder: (_, state) => stubRoute('PRODUCT_DETAIL', state)),
@@ -266,8 +267,71 @@ void main() {
     expect(h.lastLocation.value, AppRoutes.newProduct);
   });
 
+  testWidgets('toggle Arsip menampilkan dan menyembunyikan produk arsip tanpa mengubah ringkasan aktif', (
+    tester,
+  ) async {
+    final h = await _pumpHome(tester);
+    final archived = h.backend.products.firstWhere((p) => !p.isActive);
+
+    expect(find.byType(ProductTile), findsNWidgets(5));
+    expect(find.text('Teh Botol Lama'), findsNothing);
+    expect(find.byKey(Key('product-archived-badge-${archived.id}')), findsNothing);
+    expect(find.text('5 Produk • 132 Total Unit'), findsOneWidget);
+
+    final toggle = find.byKey(const Key('home-toggle-archived'));
+    expect(tester.getSize(toggle).height, greaterThanOrEqualTo(kMinTouchTarget));
+
+    // Nyalakan filter Arsip -> Teh Botol Lama tampil dengan lencana ARSIP, ringkasan aktif tetap 5 / 132.
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductTile), findsNWidgets(6));
+    expect(find.text('Teh Botol Lama'), findsOneWidget);
+    expect(find.byKey(Key('product-archived-badge-${archived.id}')), findsOneWidget);
+    expect(find.text('ARSIP'), findsOneWidget);
+    expect(find.text('5 Produk • 132 Total Unit'), findsOneWidget);
+
+    // Mengetuk produk arsip tetap membuka layar detail produk (Layar 07).
+    await tester.scrollUntilVisible(
+      find.byKey(Key('product-${archived.id}')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(Key('product-${archived.id}')));
+    await tester.pumpAndSettle();
+    expect(h.lastLocation.value, AppRoutes.product(archived.id));
+
+    Navigator.of(tester.element(find.byType(Scaffold))).pop();
+    await tester.pumpAndSettle();
+
+    // Matikan filter Arsip -> Teh Botol Lama disembunyikan lagi.
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductTile), findsNWidgets(5));
+    expect(find.text('Teh Botol Lama'), findsNothing);
+    expect(find.byKey(Key('product-archived-badge-${archived.id}')), findsNothing);
+  });
+
+  testWidgets('mengetuk identitas toko membuka layar profil', (tester) async {
+    final h = await _pumpHome(tester);
+
+    final profileTrigger = find.byKey(const Key('home-profile'));
+    expect(profileTrigger, findsOneWidget);
+    expect(tester.getSize(profileTrigger).height, greaterThanOrEqualTo(kMinTouchTarget));
+
+    await tester.tap(profileTrigger);
+    await tester.pumpAndSettle();
+
+    expect(h.lastLocation.value, AppRoutes.profile);
+  });
+
   testWidgets('tidak overflow pada ukuran sempit 320x568 dan standar 390x844', (tester) async {
     await _pumpHome(tester, physicalSize: const Size(320, 568), devicePixelRatio: 1);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('home-toggle-archived')));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     await tester.enterText(find.byKey(const Key('home-search')), 'Kopi Susu');

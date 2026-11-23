@@ -7,6 +7,12 @@ final productListProvider = StreamProvider.autoDispose.family<List<Product>, Str
   (ref, query) => ref.watch(productRepositoryProvider).watchProducts(query: query),
 );
 
+/// Daftar produk lokal dengan opsi menyertakan produk ARCHIVED (FR-08).
+final productCatalogProvider = StreamProvider.autoDispose.family<List<Product>, ({String query, bool includeArchived})>(
+  (ref, args) =>
+      ref.watch(productRepositoryProvider).watchProducts(query: args.query, includeArchived: args.includeArchived),
+);
+
 /// Detail satu produk lokal berdasarkan ID.
 final productDetailProvider = StreamProvider.autoDispose.family<Product?, String>(
   (ref, id) => ref.watch(productRepositoryProvider).watchProduct(id),

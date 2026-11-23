@@ -23,7 +23,8 @@ Future<void> _performLogout(BuildContext context, AuthRepository authRepo) async
   }
 }
 
-/// Logout dengan konfirmasi dan peringatan data belum tersinkron (FR-02). Dipanggil dari header Beranda.
+/// Logout dengan konfirmasi dan peringatan data belum tersinkron (FR-02).
+/// Dipanggil dari Profil Bisnis (`ProfileScreen`) dan Beranda (`HomeScreen`).
 ///
 /// Jika semua data sudah tersinkron -> tampilkan dialog konfirmasi ringkas (mencegah logout tak sengaja).
 /// Jika masih ada data PENDING/FAILED atau status belum diketahui -> tampilkan peringatan dengan opsi
@@ -32,7 +33,7 @@ Future<void> _performLogout(BuildContext context, AuthRepository authRepo) async
 Future<void> confirmAndLogout(BuildContext context, WidgetRef ref) async {
   final authRepo = ref.read(authRepositoryProvider);
   final syncRepo = ref.read(syncRepositoryProvider);
-  // Nilai terbaru yang sudah dipancarkan stream. Layar Beranda mengamati `syncSummaryProvider`;
+  // Nilai terbaru yang sudah dipancarkan stream. `ProfileScreen` dan `HomeScreen` mengamati `syncSummaryProvider`;
   // jika nilainya belum diketahui, anggap BELUM aman dan tetap beri peringatan (fail-safe).
   final summary = ref.read(syncSummaryProvider).value;
   if (!context.mounted) return;

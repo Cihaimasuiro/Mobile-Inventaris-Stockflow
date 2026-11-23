@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/router/app_router.dart';
+import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/shared/product_monogram.dart';
 
 import '../../support/pump_app.dart';
@@ -93,6 +95,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('detail-not-found')), findsOneWidget);
+  });
+
+  testWidgets('mengetuk baris barang menavigasi ke Detail Produk (Layar 07)', (tester) async {
+    final h = await openDetail(tester, 2);
+    final item = h.backend.transactions[2].items.first;
+
+    final itemRow = find.byKey(Key('detail-item-${item.productId}'));
+    expect(itemRow, findsOneWidget);
+    expect(tester.getSize(itemRow).height, greaterThanOrEqualTo(kMinTouchTarget));
+
+    await tester.tap(itemRow);
+    await tester.pumpAndSettle();
+
+    expect(h.router.routerDelegate.currentConfiguration.last.matchedLocation, AppRoutes.product(item.productId));
+    expect(find.byType(ProductDetailScreen), findsOneWidget);
+    expect(tester.widget<ProductDetailScreen>(find.byType(ProductDetailScreen)).productId, item.productId);
+    expect(find.text('Detail Produk'), findsOneWidget);
+    expect(find.text(item.productName), findsWidgets);
   });
 
   testWidgets('tidak overflow pada ukuran sempit 320x568', (tester) async {
