@@ -1,0 +1,112 @@
+name: Build iOS (Unsigned IPA)
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+    inputs:
+      ios_target:
+        description: 'Entry point Flutter untuk build iOS'
+        type: choice
+        default: 'lib/main.dart'
+        options:
+          - 'lib/main.dart'
+          - 'lib/dev/main_fake.dart'
+      runner:
+        description: 'Runner macOS GitHub Actions'
+        type: choice
+        default: 'macos-15-intel'
+        options:
+          - 'macos-15-intel'
+          - 'macos-26-intel'
+          - 'macos-15'
+          - 'macos-latest'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build iOS (No Codesign)
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Select Xcode 26+
+        run: |
+          XCODE_APP=$(python3 - <<'PY'
+          import glob, os, re
+
+          candidates = []
+          for path in glob.glob('/Applications/Xcode_*.app'):
+              real = os.path.realpath(path)
+              m = re.search(r'Xcode_(\d+)(?:\.(\d+))?(?:\.(\d+))?\.app$', os.path.basename(real))
+              if not m:
+                  continue
+              ver = tuple(int(g or 0) for g in m.groups())
+              if ver >= (26, 1, 1):
+                  candidates.append((ver, real))
+
+          v26 = [c for c in candidates if c[0][0] == 26]
+          chosen = max(v26) if v26 else (max(candidates) if candidates else None)
+          if chosen:
+              print(chosen[1])
+          PY
+          )
+          if [ -n "$XCODE_APP" ]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "ERROR: Xcode >= 26.1.1 not found in /Applications (required by connectivity_plus >= 7.1.1)"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          xcodebuild -version
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate code (Drift)
+        run: dart run build_runner build
+
+      - name: Build iOS Release (Unsigned)
+        env:
+          IOS_TARGET: ${{ inputs.ios_target || 'lib/main.dart' }}
+        run: |
+          case "$IOS_TARGET" in
+            lib/dev/main_fake.dart|lib/main.dart) ;;
+            *)
+              echo "ERROR: Unsupported ios_target: $IOS_TARGET"
+              exit 1
+              ;;
+          esac
+          flutter build ios --release --no-codesign -t "$IOS_TARGET"
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p build/ios/ipa-unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa-unsigned/Payload/Runner.app
+          (cd build/ios/ipa-unsigned && zip -qr StokFlow-unsigned.ipa Payload)
+          ls -lh build/ios/ipa-unsigned/StokFlow-unsigned.ipa
+
+      - name: Upload Unsigned iOS IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: stokflow-ios-unsigned-ipa
+          path: build/ios/ipa-unsigned/StokFlow-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error

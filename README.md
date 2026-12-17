@@ -13,6 +13,8 @@ Aplikasi mobile operasional inventaris barang untuk pelaku UMKM berbasis **Flutt
 ## 📚 Dokumen Spesifikasi & Desain
 - [Product Requirements Document (PRD MVP Fase 1)](docs/prd_sistem_inventaris_umkm_mvp.md): Dokumen acuan spesifikasi alur produk, isolasi multi-business, skema tabel, dan aturan bisnis.
 - [Mockup Visual High-Fidelity (PDF)](docs/Mockup%20Visual%20High-Fidelity%20StokFlow%20UMKM%20(MVP).pdf): Panduan antarmuka layar otentikasi, katalog produk, pemindai barcode kamera, dan form transaksi.
+- [Kebijakan & Mekanisme Rilis](docs/RELEASE_POLICY.md): Standar SemVer 2.0.0, gerbang pra-rilis, otomatisasi APK/IPA, staged rollout, dan prosedur rollback.
+- [Changelog](CHANGELOG.md): Catatan perubahan setiap versi yang dikurasi untuk pengguna dan tim.
 
 ---
 

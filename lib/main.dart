@@ -1,30 +1,101 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/constants/app_config.dart';
 import 'core/di/providers.dart';
+import 'core/network/dio_client.dart';
 import 'core/storage/app_database.dart';
+import 'core/storage/secure_session_store.dart';
+import 'data/datasources/remote/http_sync_remote.dart';
 import 'data/repositories/drift_product_repository.dart';
+import 'data/repositories/drift_sync_repository.dart';
 import 'data/repositories/drift_transaction_repository.dart';
+import 'data/repositories/remote_auth_repository.dart';
+import 'data/repositories/sync_engine.dart';
 import 'domain/entities/auth_session.dart';
+import 'domain/entities/sync_summary.dart';
+import 'domain/repositories/sync_repository.dart';
 
 /// Repository asli dibuat PER SESI: bisnis dan pengguna datang dari [AuthSession],
 /// bukan parameter method. Saat sesi berubah, provider ini dibangun ulang otomatis.
 AuthSession _requireSession(Ref ref) =>
-    ref.watch(sessionProvider).requireValue ?? (throw StateError('Repository diminta saat belum login.'));
+    ref.watch(sessionProvider).value ?? (throw StateError('Repository diminta saat belum login.'));
+
+/// Placeholder aman saat pengguna belum login atau sedang berpindah ke layar login saat logout.
+class _IdleSyncRepository implements SyncRepository {
+  const _IdleSyncRepository();
+
+  @override
+  Stream<SyncSummary> watchSummary() => Stream<SyncSummary>.value(const SyncSummary());
+
+  @override
+  Future<void> syncNow() async {}
+
+  @override
+  Future<void> retryFailed() async {}
+}
+
+void _installGlobalErrorHandlers() {
+  FlutterError.onError = (FlutterErrorDetails details) {
+    // Log tipe error & konteks tanpa menuliskan objek mentah yang berpotensi mengandung token.
+    developer.log(
+      'FlutterError (${details.exception.runtimeType}): ${details.context?.toDescription() ?? 'ui'}',
+      stackTrace: details.stack,
+      name: 'stokflow.error',
+    );
+    if (kDebugMode) {
+      FlutterError.presentError(details);
+    }
+  };
+
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    developer.log('Unhandled platform error (${error.runtimeType})', stackTrace: stack, name: 'stokflow.error');
+    return true;
+  };
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _installGlobalErrorHandlers();
+
+  final config = AppConfig.fromEnvironment();
   final db = AppDatabase.open();
+  final sessionStore = SecureSessionStore();
+
+  late final RemoteAuthRepository authRepository;
+  final dio = createDio(config: config, readToken: () => authRepository.readToken());
+  authRepository = RemoteAuthRepository(dio: dio, store: sessionStore, db: db);
+
+  final syncRemote = HttpSyncRemote(dio);
+  final connectivityRestored = Connectivity().onConnectivityChanged
+      .where((results) => results.any((r) => r != ConnectivityResult.none))
+      .map<void>((_) {});
 
   runApp(
     ProviderScope(
       overrides: [
-        // TODO(A): authRepositoryProvider dan syncRepositoryProvider diisi setelah bentuk
-        // response login/sync backend terverifikasi (capture-api-samples). Sampai itu,
-        // jalankan UI dengan `flutter run -t lib/dev/main_fake.dart`.
+        authRepositoryProvider.overrideWithValue(authRepository),
         productRepositoryProvider.overrideWith((ref) => DriftProductRepository(db, _requireSession(ref))),
         transactionRepositoryProvider.overrideWith((ref) => DriftTransactionRepository(db, _requireSession(ref))),
+        syncRepositoryProvider.overrideWith((ref) {
+          final session = ref.watch(sessionProvider).value;
+          if (session == null) return const _IdleSyncRepository();
+          final repo = DriftSyncRepository(
+            db: db,
+            session: session,
+            engine: SyncEngine(db: db, remote: syncRemote, session: session),
+            tickInterval: config.syncInterval,
+            connectivityRestored: connectivityRestored,
+          )..start();
+          ref.onDispose(() => unawaited(repo.dispose()));
+          return repo;
+        }),
       ],
       child: const StokflowApp(),
     ),

@@ -167,6 +167,15 @@ feature/xyz  ───►  PR  ───►  [dev]  (Default Working Branch)
    - `test(scope): ...`
    - `chore(scope): ...`
 
-3. **Security Constraints**:
+3. **Push & Commit Hygiene**:
+   - **Squash Before Push**: Squash iterative, superseded, or fixup local commits into clean, logical atomic commits before pushing to GitHub.
+   - **Minimum Push Threshold (30+ Lines)**: Do NOT push to GitHub until accumulated local changes contain at least **30 meaningful line changes** (insertions + deletions), unless explicitly requested by the user. Batch related edits and verify locally first.
+
+4. **Release & Versioning Policy**:
+   - Follow **SemVer 2.0.0** for Git tags (`vMAJOR.MINOR.PATCH` for production on `main`; `vMAJOR.MINOR.PATCH-beta.N` / `-rc.N` for pre-releases on `dev`) and numeric `MAJOR.MINOR.PATCH+BUILD` in `pubspec.yaml` (iOS `CFBundleShortVersionString` compatibility).
+   - Every release MUST have a curated human-readable entry in `CHANGELOG.md` (Keep a Changelog format) matching the tag before tagging.
+   - Full release gates, rollout rules, and rollback playbook are defined in `docs/RELEASE_POLICY.md` and enforced automatically by `.github/workflows/release.yml`.
+
+5. **Security Constraints**:
    - Never commit `.env`, keystore files (`*.jks`, `*.keystore`), credentials, or tokens.
    - Verify CI passes before merging PRs.
