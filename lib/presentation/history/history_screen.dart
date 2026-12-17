@@ -6,14 +6,30 @@ import 'package:stokflow/core/errors/error_messages.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/core/utils/date_formatter.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
 import 'package:stokflow/presentation/history/transaction_tile.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
-/// Layar 06: Riwayat dan Sync (FR-19 sampai FR-22). Terbaru dulu, filter jenis, tombol Sync Now,
-/// dan indikator PENDING/FAILED.
+typedef _DateGroup = ({String label, List<StockTransaction> items});
+
+List<_DateGroup> _groupTransactionsByDate(List<StockTransaction> transactions) {
+  final groups = <_DateGroup>[];
+  for (final tx in transactions) {
+    final label = formatDateGroupHeader(tx.transactionAt);
+    if (groups.isNotEmpty && groups.last.label == label) {
+      groups.last.items.add(tx);
+    } else {
+      groups.add((label: label, items: [tx]));
+    }
+  }
+  return groups;
+}
+
+/// Layar 06: Riwayat dan Sync (FR-19 sampai FR-22). Dikelompokkan per tanggal, filter jenis,
+/// tombol Sinkronkan, dan titik status sinkronisasi.
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -62,43 +78,111 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     } else {
       final hasMore = rawItems.length > effectiveLimit;
       final items = hasMore ? rawItems.sublist(0, effectiveLimit) : rawItems;
-      content = ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        itemCount: items.length + (hasMore ? 1 : 0),
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
+      final groups = _groupTransactionsByDate(items);
+
+      content = ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+        itemCount: groups.length + (hasMore ? 1 : 0),
         itemBuilder: (context, index) {
-          if (index == items.length) {
-            return OutlinedButton(
-              key: const Key('history-load-more'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
-              onPressed: isLoadingMore ? null : _loadMore,
-              child: isLoadingMore
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Muat lebih banyak'),
+          if (index == groups.length) {
+            return Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: OutlinedButton(
+                key: const Key('history-load-more'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
+                onPressed: isLoadingMore ? null : _loadMore,
+                child: isLoadingMore
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Muat lebih banyak'),
+              ),
             );
           }
-          final transaction = items[index];
-          return TransactionTile(
-            key: ValueKey('tx-${transaction.id}'),
-            transaction: transaction,
-            onTap: () => context.push(AppRoutes.transaction(transaction.id)),
+
+          final group = groups[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 8),
+                  child: Text(
+                    group.label,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.7,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(kCardRadius),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < group.items.length; i++) ...[
+                        if (i > 0)
+                          const Divider(height: 1, thickness: 1, indent: 14, endIndent: 14, color: AppColors.line),
+                        TransactionTile(
+                          key: ValueKey('tx-${group.items[i].id}'),
+                          transaction: group.items[i],
+                          grouped: true,
+                          borderRadius: BorderRadius.vertical(
+                            top: i == 0 ? const Radius.circular(kCardRadius) : Radius.zero,
+                            bottom: i == group.items.length - 1 ? const Radius.circular(kCardRadius) : Radius.zero,
+                          ),
+                          onTap: () => context.push(AppRoutes.transaction(group.items[i].id)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
         },
       );
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat Stok'), actions: const [_SyncNowButton(), SizedBox(width: 12)]),
+      backgroundColor: AppColors.canvas,
       body: Column(
         children: [
-          const SyncStatusLine(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _FilterBar(selected: _filter, onChanged: _onFilterChanged),
+          Container(
+            color: AppColors.primary,
+            padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 12, 16, 14),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Riwayat',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.white,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const _SyncNowButton(),
+              ],
             ),
           ),
+          Container(
+            color: AppColors.white,
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: _FilterBar(selected: _filter, onChanged: _onFilterChanged),
+          ),
+          const Divider(height: 1, thickness: 1, color: AppColors.line),
+          const SyncStatusLine(),
           Expanded(child: content),
         ],
       ),
@@ -124,11 +208,11 @@ class _FilterBar extends StatelessWidget {
         onSelected: (_) => onChanged(value),
         selectedColor: AppColors.primary,
         backgroundColor: AppColors.white,
-        side: BorderSide(color: isSelected ? AppColors.primary : AppColors.line),
+        side: BorderSide(color: isSelected ? AppColors.primary : AppColors.lineStrong),
         shape: const StadiumBorder(),
         labelStyle: TextStyle(
           fontSize: 13,
-          fontWeight: FontWeight.w700,
+          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
           color: isSelected ? AppColors.white : AppColors.inkSoft,
         ),
       );
@@ -139,8 +223,8 @@ class _FilterBar extends StatelessWidget {
       runSpacing: 6,
       children: [
         pill(const Key('filter-all'), 'Semua', null),
-        pill(const Key('filter-in'), 'Masuk (IN)', TransactionType.stockIn),
-        pill(const Key('filter-out'), 'Keluar (OUT)', TransactionType.stockOut),
+        pill(const Key('filter-in'), 'Masuk', TransactionType.stockIn),
+        pill(const Key('filter-out'), 'Keluar', TransactionType.stockOut),
       ],
     );
   }
@@ -152,39 +236,53 @@ class _SyncNowButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final syncing = ref.watch(syncSummaryProvider).value?.isSyncing ?? false;
-    return Center(
-      child: OutlinedButton(
-        key: const Key('sync-now'),
-        style: OutlinedButton.styleFrom(
-          backgroundColor: AppColors.primarySoft,
-          foregroundColor: AppColors.primaryText,
-          disabledBackgroundColor: AppColors.primarySoft,
-          disabledForegroundColor: AppColors.primaryText,
-          side: const BorderSide(color: AppColors.primaryLine),
-          shape: const StadiumBorder(),
-          minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+    return Semantics(
+      button: true,
+      label: 'Sinkronkan data sekarang',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: const Key('sync-now'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: syncing
+              ? null
+              : () async {
+                  try {
+                    await ref.read(syncRepositoryProvider).syncNow();
+                  } on Object catch (e) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.maybeOf(context)
+                      ?..hideCurrentSnackBar()
+                      ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+                  }
+                },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(color: AppColors.primaryDark, borderRadius: BorderRadius.circular(999)),
+                child: syncing
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                      )
+                    : const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.sync, size: 15, color: AppColors.white),
+                          SizedBox(width: 6),
+                          Text(
+                            'Sinkronkan',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.white),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
         ),
-        onPressed: syncing
-            ? null
-            : () async {
-                try {
-                  await ref.read(syncRepositoryProvider).syncNow();
-                } on Object catch (e) {
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.maybeOf(context)
-                    ?..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
-                }
-              },
-        child: syncing
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryText),
-              )
-            : const Text('Sync Now'),
       ),
     );
   }

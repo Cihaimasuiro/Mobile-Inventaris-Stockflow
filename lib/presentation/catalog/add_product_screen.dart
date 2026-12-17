@@ -7,7 +7,6 @@ import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
-import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/validation/product_input_validator.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
@@ -155,138 +154,122 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   Widget build(BuildContext context) {
     final enabled = !_submitting;
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
         leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         title: const Text('Tambah Produk'),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Center(child: ProductAppBarBadge(label: 'Baru')),
-          ),
-        ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           if (_formError != null) ...[
             FormErrorBanner(key: const Key('product-form-error'), message: _formError!),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
           ],
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(kRadius),
-              border: Border.all(color: AppColors.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ProductBarcodeField(
-                  label: 'Kode Barcode / SKU (Opsional)',
-                  controller: _barcode,
-                  error: _fieldErrors['skuBarcode'],
+          ProductBarcodeField(
+            label: 'Kode Barcode / SKU (Opsional)',
+            controller: _barcode,
+            error: _fieldErrors['skuBarcode'],
+            enabled: enabled,
+            outlinedScan: true,
+            onScan: _scanBarcode,
+            onChanged: (_) => _clearFieldError('skuBarcode'),
+          ),
+          const SizedBox(height: 16),
+          ProductTextField(
+            fieldKey: const Key('product-name'),
+            label: 'Nama Produk *',
+            controller: _name,
+            hint: 'Contoh: Kopi Kapal Api 165gr',
+            error: _fieldErrors['name'],
+            enabled: enabled,
+            textInputAction: TextInputAction.next,
+            onChanged: (_) => _clearFieldError('name'),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ProductUnitDropdown(
+                  label: 'Satuan *',
+                  value: _unit,
+                  error: _fieldErrors['unit'],
                   enabled: enabled,
-                  onScan: _scanBarcode,
-                  onChanged: (_) => _clearFieldError('skuBarcode'),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      _unit = value;
+                      _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('unit');
+                      _formError = null;
+                    });
+                  },
                 ),
-                const SizedBox(height: 14),
-                ProductTextField(
-                  fieldKey: const Key('product-name'),
-                  label: 'Nama Produk *',
-                  controller: _name,
-                  hint: 'Contoh: Kopi Kapal Api 165gr',
-                  error: _fieldErrors['name'],
-                  enabled: enabled,
-                  textInputAction: TextInputAction.next,
-                  onChanged: (_) => _clearFieldError('name'),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 14),
-                  child: Divider(height: 1, color: AppColors.line),
-                ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: ProductUnitDropdown(
-                        label: 'Satuan *',
-                        value: _unit,
-                        error: _fieldErrors['unit'],
-                        enabled: enabled,
-                        onChanged: (value) {
-                          if (value == null) return;
-                          setState(() {
-                            _unit = value;
-                            _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('unit');
-                            _formError = null;
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ProductTextField(
-                        fieldKey: const Key('product-initial-stock'),
-                        label: 'Stok Awal *',
-                        controller: _initialStock,
-                        hint: '0',
-                        error: _fieldErrors['initialStock'],
-                        enabled: enabled,
-                        keyboardType: TextInputType.number,
-                        textInputAction: TextInputAction.next,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
-                        onChanged: (_) => _clearFieldError('initialStock'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                ProductTextField(
-                  fieldKey: const Key('product-cost-price'),
-                  label: 'Harga Modal (Opsional)',
-                  controller: _costPrice,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ProductTextField(
+                  fieldKey: const Key('product-initial-stock'),
+                  label: 'Stok Awal *',
+                  controller: _initialStock,
                   hint: '0',
-                  prefixText: 'Rp ',
-                  error: _fieldErrors['costPrice'],
+                  error: _fieldErrors['initialStock'],
                   enabled: enabled,
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
-                  inputFormatters: const [RupiahInputFormatter()],
-                  onChanged: (_) => _clearFieldError('costPrice'),
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)],
+                  onChanged: (_) => _clearFieldError('initialStock'),
                 ),
-                const SizedBox(height: 14),
-                ProductTextField(
-                  fieldKey: const Key('product-selling-price'),
-                  label: 'Harga Jual *',
-                  controller: _sellingPrice,
-                  hint: '0',
-                  prefixText: 'Rp ',
-                  error: _fieldErrors['sellingPrice'],
-                  enabled: enabled,
-                  highlight: true,
-                  keyboardType: TextInputType.number,
-                  textInputAction: TextInputAction.done,
-                  inputFormatters: const [RupiahInputFormatter()],
-                  onChanged: (_) => _clearFieldError('sellingPrice'),
-                  onSubmitted: (_) => _submit(),
-                ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Divider(height: 1, color: AppColors.line),
+          ),
+          ProductTextField(
+            fieldKey: const Key('product-cost-price'),
+            label: 'Harga Modal (Opsional)',
+            controller: _costPrice,
+            hint: '0',
+            prefixText: 'Rp ',
+            error: _fieldErrors['costPrice'],
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.next,
+            inputFormatters: const [RupiahInputFormatter()],
+            onChanged: (_) => _clearFieldError('costPrice'),
+          ),
+          const SizedBox(height: 16),
+          ProductTextField(
+            fieldKey: const Key('product-selling-price'),
+            label: 'Harga Jual *',
+            controller: _sellingPrice,
+            hint: '0',
+            prefixText: 'Rp ',
+            error: _fieldErrors['sellingPrice'],
+            enabled: enabled,
+            highlight: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            inputFormatters: const [RupiahInputFormatter()],
+            onChanged: (_) => _clearFieldError('sellingPrice'),
+            onSubmitted: (_) => _submit(),
           ),
         ],
       ),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           decoration: const BoxDecoration(
             color: AppColors.white,
             border: Border(top: BorderSide(color: AppColors.line)),
           ),
           child: FilledButton(
             key: const Key('product-save'),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
             onPressed: _submitting ? null : _submit,
             child: _submitting
                 ? const SizedBox(

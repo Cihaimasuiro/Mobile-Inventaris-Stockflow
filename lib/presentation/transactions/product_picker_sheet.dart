@@ -18,7 +18,7 @@ Future<Product?> showProductPickerSheet(BuildContext context, {TransactionType? 
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => ProductPickerSheet(type: type),
   );
 }
@@ -70,7 +70,15 @@ class _ProductPickerSheetState extends ConsumerState<ProductPickerSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                padding: const EdgeInsets.only(top: 10),
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(color: AppColors.lineStrong, borderRadius: BorderRadius.circular(999)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -105,8 +113,22 @@ class _ProductPickerSheetState extends ConsumerState<ProductPickerSheet> {
                   }),
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
+                    filled: true,
+                    fillColor: AppColors.surfaceAlt,
                     hintText: 'Cari nama produk atau barcode...',
-                    prefixIcon: const Icon(Icons.search, color: AppColors.muted),
+                    prefixIcon: const Icon(Icons.search, color: AppColors.muted, size: 19),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(kRadius),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(kRadius),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(kRadius),
+                      borderSide: const BorderSide(color: AppColors.lineStrong),
+                    ),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
                             key: const Key('picker-clear-search'),
@@ -191,7 +213,7 @@ class _ProductPickerSheetState extends ConsumerState<ProductPickerSheet> {
                                       size: 40,
                                       backgroundColor: isOutOfStockBlocked
                                           ? AppColors.surfaceAlt
-                                          : AppColors.primarySoft,
+                                          : AppColors.primaryTint,
                                       foregroundColor: isOutOfStockBlocked ? AppColors.muted : AppColors.primaryText,
                                     ),
                                     const SizedBox(width: 12),
@@ -204,8 +226,8 @@ class _ProductPickerSheetState extends ConsumerState<ProductPickerSheet> {
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w600,
                                               color: isOutOfStockBlocked ? AppColors.muted : AppColors.ink,
                                             ),
                                           ),
@@ -226,23 +248,25 @@ class _ProductPickerSheetState extends ConsumerState<ProductPickerSheet> {
                                       ),
                                     ),
                                     const SizedBox(width: 10),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: hasStock ? AppColors.primaryTint : AppColors.surfaceAlt,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: isOutOfStockBlocked ? Border.all(color: AppColors.line) : null,
-                                      ),
-                                      child: Text(
-                                        isOutOfStockBlocked ? 'Stok habis' : '${product.currentStock} ${product.unit}',
+                                    if (isOutOfStockBlocked)
+                                      const Text(
+                                        'Stok habis',
                                         style: TextStyle(
                                           fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.error,
+                                        ),
+                                      )
+                                    else
+                                      Text(
+                                        '${product.currentStock} ${product.unit}',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
                                           fontWeight: FontWeight.w700,
-                                          color: hasStock ? AppColors.primaryText : AppColors.inkSoft,
+                                          color: hasStock ? AppColors.ink : AppColors.muted,
                                           fontFeatures: const [FontFeature.tabularFigures()],
                                         ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),

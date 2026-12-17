@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="assets/images/stokflow_logo.png" alt="Logo StokFlow" width="72" />
+</p>
+
 # StokFlow — Mobile Inventaris UMKM
 
 [![CI Quality Gate](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/actions/workflows/ci.yml)

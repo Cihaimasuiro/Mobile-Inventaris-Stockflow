@@ -101,7 +101,8 @@ void main() {
 
     // 2. Mendarat di HomeScreen (Layar 02).
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('Toko Maju Jaya (TMJ01)'), findsOneWidget);
+    expect(find.text('Toko Maju Jaya'), findsOneWidget);
+    expect(find.text('TMJ01 · 0 Produk · 0 Unit'), findsOneWidget);
 
     // 3. Buka Tambah Produk (Layar 03) lewat aksi cepat.
     await tester.tap(find.byKey(const Key('quick-add-product')));
@@ -119,8 +120,8 @@ void main() {
     // 4. Kembali ke HomeScreen dan produk baru tampil dengan stok & harga sesuai.
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.text('Teh Melati 500ml'), findsOneWidget);
-    expect(find.text('15 pcs'), findsOneWidget);
-    expect(find.text('Rp 12.000'), findsOneWidget);
+    expect(find.text('15'), findsOneWidget);
+    expect(find.text('8991234567890 · Rp 12.000'), findsOneWidget);
 
     final created = h.backend.products.singleWhere((p) => p.name == 'Teh Melati 500ml');
 
@@ -139,8 +140,8 @@ void main() {
     // 6. Kembali ke HomeScreen: nama & harga terbarui, currentStock tetap 15.
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.text('Teh Melati Premium 500ml'), findsOneWidget);
-    expect(find.text('Rp 14.000'), findsOneWidget);
-    expect(find.text('15 pcs'), findsOneWidget);
+    expect(find.text('8991234567890 · Rp 14.000'), findsOneWidget);
+    expect(find.text('15'), findsOneWidget);
     expect(h.backend.findProduct(kDemoSession.businessId, created.id)!.currentStock, 15);
 
     // 7. Buka detail lagi, pastikan stok masih 15, lalu arsipkan produk.
@@ -177,17 +178,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ScannerScreen), findsOneWidget);
 
-    // 2. Simulasikan scan barcode dikenal -> kartu KETEMU -> masuk keranjang transaksi (?productId=).
+    // 2. Simulasikan scan barcode dikenal -> kartu ditemukan -> masuk keranjang transaksi (?productId=).
     h.emitBarcode('8992753123456');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
-    expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
+    expect(find.text('Ditemukan · 8992753123456'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('scanner-add-to-cart')));
     await tester.pumpAndSettle();
     expect(find.byType(TransactionCartScreen), findsOneWidget);
     expect(find.byKey(Key('cart-item-${kopi.id}')), findsOneWidget);
-    expect(find.text('Simpan Barang Keluar (1 Item)'), findsOneWidget);
+    expect(find.text('Simpan Barang Keluar · 1 Item'), findsOneWidget);
 
     // 3. Simpan STOCK_OUT -> mendarat di TransactionDetailScreen (Layar 08).
     await tester.tap(find.byKey(const Key('tx-submit')));
@@ -199,10 +200,9 @@ void main() {
     expect(newestTx.number, matches(RegExp(r'^TMJ01-\d{4}-\d{6}$')));
     expect(h.backend.findProduct(kDemoSession.businessId, kopi.id)!.currentStock, stockBefore - 1);
 
-    final numberText = tester.widget<Text>(find.byKey(const Key('detail-number'))).textSpan!.toPlainText();
-    expect(numberText, contains('BARANG KELUAR'));
-    expect(numberText, contains('#${newestTx.number}'));
-    expect(find.text('PENDING'), findsOneWidget);
+    expect(find.text('BARANG KELUAR'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('detail-number'))).data, '#${newestTx.number}');
+    expect(find.text('Menunggu'), findsOneWidget);
     expect(find.text('Menunggu sinkronisasi. Data aman di HP.'), findsOneWidget);
 
     // 4. Ketuk Kembali -> buka tab Riwayat (Layar 06) dan verifikasi transaksi terbaru di posisi teratas.
@@ -229,7 +229,7 @@ void main() {
     h.emitBarcode('8990001112223');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('scanner-not-found-card')), findsOneWidget);
-    expect(find.text('TIDAK DITEMUKAN • 8990001112223'), findsOneWidget);
+    expect(find.text('Tidak ditemukan · 8990001112223'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('scanner-create-product')));
     await tester.pumpAndSettle();
@@ -259,7 +259,7 @@ void main() {
     await tester.tap(find.byKey(Key('picker-product-${zeroStock.id}')));
     await tester.pumpAndSettle();
     expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
-    expect(find.text('Simpan Barang Masuk (1 Item)'), findsOneWidget);
+    expect(find.text('Simpan Barang Masuk · 1 Item'), findsOneWidget);
 
     // Kembali ke Beranda.
     await tester.tap(find.byType(BackButton));
@@ -288,7 +288,7 @@ void main() {
   });
 
   testWidgets(
-    'Journey D: Logout dari HomeScreen saat ada data belum tersinkron redirect ke AuthScreen tanpa hapus data',
+    'Journey D: Logout lewat avatar profil saat ada data belum tersinkron redirect ke AuthScreen tanpa hapus data',
     (tester) async {
       final h = await _pumpE2eApp(tester);
       final productCountBefore = h.backend.products.length;
@@ -296,7 +296,13 @@ void main() {
       expect(productCountBefore, greaterThan(0));
       expect(txCountBefore, greaterThan(0));
 
-      await tester.tap(find.byKey(const Key('home-logout')));
+      await tester.tap(find.byKey(const Key('home-profile-avatar')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileScreen), findsOneWidget);
+
+      final logoutBtn = find.byKey(const Key('profile-logout'));
+      await tester.ensureVisible(logoutBtn);
+      await tester.tap(logoutBtn);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('logout-warning')), findsOneWidget);
@@ -329,8 +335,7 @@ void main() {
     expect(h.router.routerDelegate.currentConfiguration.last.matchedLocation, AppRoutes.profile);
     expect(find.byKey(const Key('profile-store-card')), findsOneWidget);
     expect(find.text(kDemoSession.businessName), findsOneWidget);
-    expect(find.text('Kode Toko: ${kDemoSession.businessCode}'), findsOneWidget);
-    expect(find.text('Pemilik: ${kDemoSession.userName} (Owner)'), findsOneWidget);
+    expect(find.text('Kode ${kDemoSession.businessCode} · ${kDemoSession.userName} (Owner)'), findsOneWidget);
     expect(find.byKey(const Key('profile-sync-card')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('profile-pending-count'))).data, '1 data');
     expect(tester.widget<Text>(find.byKey(const Key('profile-failed-count'))).data, '1 data');

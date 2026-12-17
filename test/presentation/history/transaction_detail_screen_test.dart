@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
-import 'package:stokflow/presentation/shared/product_monogram.dart';
 
 import '../../support/pump_app.dart';
 
@@ -16,46 +15,47 @@ void main() {
     return h;
   }
 
-  testWidgets('transaksi SYNCED: nomor, rincian barang, modal per satuan, total, pencatat, waktu', (tester) async {
+  testWidgets('transaksi SYNCED: struk editorial bersih, rincian barang, modal, total, pencatat, ID sinkron', (
+    tester,
+  ) async {
     final h = await openDetail(tester, 2);
     final t = h.backend.transactions[2];
 
     expect(find.text('Detail Transaksi'), findsOneWidget);
-    expect(find.textContaining('BARANG KELUAR'), findsOneWidget);
-    expect(find.textContaining('#${t.number}'), findsOneWidget);
-    expect(find.text('Tersinkron ke Cloud Server'), findsOneWidget);
-    expect(find.textContaining('ID: ${t.id}'), findsOneWidget);
+    expect(find.text('BARANG KELUAR'), findsOneWidget);
+    expect(find.text('#${t.number}'), findsOneWidget);
+    expect(find.text('Tersinkron'), findsOneWidget);
+    expect(find.byKey(const Key('detail-sync-message')), findsNothing);
+    expect(find.text('ID Sinkron'), findsOneWidget);
+    expect(find.text(t.id), findsOneWidget);
 
     expect(find.text('Rincian Barang (2 Item)'), findsOneWidget);
-    expect(find.byType(ProductMonogram), findsNWidgets(2));
-    expect(find.text('KOPI'), findsOneWidget);
-    expect(find.text('GULA'), findsOneWidget);
     expect(find.text('Kopi Susu Gula Aren 250ml'), findsOneWidget);
-    expect(find.text('Modal: Rp 8.500/pcs'), findsOneWidget);
+    expect(find.text('Modal Rp 8.500/pcs'), findsOneWidget);
     expect(find.text('Gula Pasir 1kg'), findsOneWidget);
-    expect(find.text('Modal: Rp 15.000/kg'), findsOneWidget);
+    expect(find.text('Modal Rp 15.000/kg'), findsOneWidget);
     expect(find.text('-3 pcs'), findsOneWidget);
     expect(find.text('-2 kg'), findsOneWidget);
 
     expect(find.text('Pelanggan tetap'), findsOneWidget);
-    expect(find.text('2 Produk • -5 Unit'), findsOneWidget);
-    expect(find.text('Budi Santoso (Owner)'), findsOneWidget);
-    expect(find.text('Waktu Kejadian'), findsOneWidget);
+    expect(find.text('2 Produk · -5 Unit'), findsOneWidget);
+    expect(find.textContaining('Budi Santoso (Owner)'), findsOneWidget);
   });
 
   testWidgets('transaksi masuk memakai tanda + dan label BARANG MASUK', (tester) async {
     await openDetail(tester, 0);
 
-    expect(find.textContaining('BARANG MASUK'), findsOneWidget);
+    expect(find.text('BARANG MASUK'), findsOneWidget);
     expect(find.text('+10 pcs'), findsOneWidget);
     expect(find.text('+20 pcs'), findsOneWidget);
     expect(find.text('Restock mingguan'), findsOneWidget);
-    expect(find.text('2 Produk • +30 Unit'), findsOneWidget);
+    expect(find.text('2 Produk · +30 Unit'), findsOneWidget);
   });
 
   testWidgets('transaksi PENDING menjelaskan data aman di HP dan tanpa tombol Coba lagi', (tester) async {
     await openDetail(tester, 3);
 
+    expect(find.text('Menunggu'), findsOneWidget);
     expect(find.text('Menunggu sinkronisasi. Data aman di HP.'), findsOneWidget);
     expect(find.byKey(const Key('detail-retry')), findsNothing);
   });
@@ -64,7 +64,7 @@ void main() {
     await openDetail(tester, 4);
 
     expect(find.text('Ditolak server: Stok di server tidak mencukupi.'), findsOneWidget);
-    expect(find.text('FAILED'), findsOneWidget);
+    expect(find.text('Gagal'), findsOneWidget);
 
     final retryBtn = find.byKey(const Key('detail-retry'));
     await tester.ensureVisible(retryBtn);
@@ -73,7 +73,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    expect(find.text('Tersinkron ke Cloud Server'), findsOneWidget);
+    expect(find.text('Tersinkron'), findsOneWidget);
+    expect(find.byKey(const Key('detail-sync-message')), findsNothing);
     expect(find.byKey(const Key('detail-retry')), findsNothing);
   });
 
@@ -85,7 +86,7 @@ void main() {
     await tester.tap(back);
     await tester.pumpAndSettle();
 
-    expect(find.text('Riwayat Stok'), findsOneWidget);
+    expect(find.text('Riwayat'), findsWidgets);
   });
 
   testWidgets('id tidak dikenal menampilkan pesan, bukan crash', (tester) async {

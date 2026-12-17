@@ -135,12 +135,12 @@ class ProductFormLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSoft),
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.muted),
     );
   }
 }
 
-/// Input teks berlabel dengan gaya minimalis StokFlow.
+/// Input teks berlabel dengan gaya Calm Editorial Utility.
 class ProductTextField extends StatelessWidget {
   const ProductTextField({
     required this.fieldKey,
@@ -151,6 +151,7 @@ class ProductTextField extends StatelessWidget {
     this.prefixText,
     this.enabled = true,
     this.highlight = false,
+    this.boldValue = false,
     this.keyboardType,
     this.textInputAction,
     this.inputFormatters,
@@ -167,6 +168,7 @@ class ProductTextField extends StatelessWidget {
   final String? prefixText;
   final bool enabled;
   final bool highlight;
+  final bool boldValue;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final List<TextInputFormatter>? inputFormatters;
@@ -177,9 +179,10 @@ class ProductTextField extends StatelessWidget {
   Widget build(BuildContext context) {
     final highlightBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(kRadius),
-      borderSide: const BorderSide(color: AppColors.primaryLine),
+      borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
     );
     final isNumeric = keyboardType == TextInputType.number;
+    final emphasize = highlight || boldValue;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -199,7 +202,7 @@ class ProductTextField extends StatelessWidget {
           enableSuggestions: false,
           style: TextStyle(
             fontSize: 15,
-            fontWeight: highlight ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: emphasize ? FontWeight.w700 : FontWeight.w500,
             fontFeatures: isNumeric ? const [FontFeature.tabularFigures()] : null,
             color: !enabled
                 ? AppColors.muted
@@ -212,12 +215,12 @@ class ProductTextField extends StatelessWidget {
             prefixText: prefixText,
             prefixStyle: TextStyle(
               fontSize: 15,
-              fontWeight: highlight ? FontWeight.w700 : FontWeight.w600,
+              fontWeight: emphasize ? FontWeight.w700 : FontWeight.w500,
               color: !enabled
                   ? AppColors.muted
                   : highlight
                   ? AppColors.primaryText
-                  : AppColors.inkSoft,
+                  : AppColors.ink,
             ),
             errorText: error,
             errorMaxLines: 2,
@@ -234,7 +237,7 @@ class ProductTextField extends StatelessWidget {
   }
 }
 
-/// Input Kode Barcode / SKU beserta tombol Scan hijau sejajar.
+/// Input Kode Barcode / SKU beserta tombol Scan sejajar (outlined atau solid emerald).
 class ProductBarcodeField extends StatelessWidget {
   const ProductBarcodeField({
     required this.label,
@@ -242,6 +245,7 @@ class ProductBarcodeField extends StatelessWidget {
     required this.onScan,
     this.error,
     this.enabled = true,
+    this.outlinedScan = false,
     this.onChanged,
     super.key,
   });
@@ -251,10 +255,16 @@ class ProductBarcodeField extends StatelessWidget {
   final VoidCallback onScan;
   final String? error;
   final bool enabled;
+  final bool outlinedScan;
   final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final scanChild = const Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [Icon(Icons.qr_code_scanner, size: 18), SizedBox(width: 6), Text('Scan')],
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -272,6 +282,12 @@ class ProductBarcodeField extends StatelessWidget {
                 onChanged: onChanged,
                 autocorrect: false,
                 enableSuggestions: false,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: enabled ? AppColors.ink : AppColors.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
                 decoration: InputDecoration(
                   hintText: 'Contoh: 8992761134011',
                   errorText: error,
@@ -283,15 +299,31 @@ class ProductBarcodeField extends StatelessWidget {
             const SizedBox(width: 8),
             SizedBox(
               height: kControlHeight,
-              child: FilledButton(
-                key: const Key('product-scan-barcode'),
-                onPressed: enabled ? onScan : null,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(76, kControlHeight),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                ),
-                child: const Text('Scan'),
-              ),
+              child: outlinedScan
+                  ? OutlinedButton(
+                      key: const Key('product-scan-barcode'),
+                      onPressed: enabled ? onScan : null,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(88, kControlHeight),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        backgroundColor: enabled ? AppColors.primarySoft : AppColors.surfaceAlt,
+                        foregroundColor: enabled ? AppColors.primaryText : AppColors.muted,
+                        side: BorderSide(color: enabled ? AppColors.primary : AppColors.line),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+                        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      child: scanChild,
+                    )
+                  : FilledButton(
+                      key: const Key('product-scan-barcode'),
+                      onPressed: enabled ? onScan : null,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(88, kControlHeight),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      child: scanChild,
+                    ),
             ),
           ],
         ),

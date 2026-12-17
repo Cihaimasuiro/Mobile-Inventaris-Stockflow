@@ -332,9 +332,10 @@ class _TopOverlayBar extends StatelessWidget {
   final VoidCallback onToggleFlash;
 
   Widget _buildFlashButton({required bool torchOn, required bool enabled}) {
-    final activeBg = torchOn ? AppColors.pending.withValues(alpha: 0.25) : AppColors.white.withValues(alpha: 0.14);
-    final disabledBg = AppColors.white.withValues(alpha: 0.06);
-    final disabledFg = AppColors.subtle.withValues(alpha: 0.5);
+    final activeBg = torchOn ? AppColors.pending.withValues(alpha: 0.28) : Colors.black.withValues(alpha: 0.45);
+    final disabledBg = Colors.black.withValues(alpha: 0.28);
+    final fg = torchOn ? AppColors.pending : AppColors.white;
+    final disabledFg = AppColors.white.withValues(alpha: 0.45);
 
     return Semantics(
       toggled: torchOn,
@@ -343,14 +344,18 @@ class _TopOverlayBar extends StatelessWidget {
         key: const Key('scanner-flash'),
         style: TextButton.styleFrom(
           minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
           backgroundColor: activeBg,
           disabledBackgroundColor: disabledBg,
-          foregroundColor: AppColors.pending,
+          foregroundColor: fg,
           disabledForegroundColor: disabledFg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: torchOn && enabled ? BorderSide(color: AppColors.pending.withValues(alpha: 0.55)) : BorderSide.none,
+            borderRadius: BorderRadius.circular(999),
+            side: BorderSide(
+              color: torchOn && enabled
+                  ? AppColors.pending.withValues(alpha: 0.6)
+                  : AppColors.white.withValues(alpha: 0.16),
+            ),
           ),
         ),
         onPressed: enabled ? onToggleFlash : null,
@@ -359,9 +364,9 @@ class _TopOverlayBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(torchOn ? Icons.flash_on : Icons.flash_off, size: 16),
+              Icon(torchOn ? Icons.flash_on : Icons.bolt, size: 16),
               const SizedBox(width: 4),
-              const Text('Flash', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const Text('Flash', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             ],
           ),
         ),
@@ -381,8 +386,9 @@ class _TopOverlayBar extends StatelessWidget {
             tooltip: 'Kembali',
             onPressed: onBack,
             style: IconButton.styleFrom(
-              backgroundColor: AppColors.white.withValues(alpha: 0.14),
+              backgroundColor: Colors.black.withValues(alpha: 0.45),
               foregroundColor: AppColors.white,
+              side: BorderSide(color: AppColors.white.withValues(alpha: 0.16)),
               minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
               fixedSize: const Size(kMinTouchTarget, kMinTouchTarget),
             ),
@@ -463,38 +469,32 @@ class _ViewfinderOverlay extends StatelessWidget {
                     ),
                   ),
                 ),
-                SizedBox(height: isTight ? 10 : 18),
-                IgnorePointer(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: AppColors.ink.withValues(alpha: 0.78),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.white.withValues(alpha: 0.14)),
-                    ),
-                    child: const Text(
+                if (!isTight) ...[
+                  const SizedBox(height: 16),
+                  const IgnorePointer(
+                    child: Text(
                       'Arahkan ke barcode produk',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(color: AppColors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
                     ),
                   ),
-                ),
-                SizedBox(height: isTight ? 6 : 12),
+                ],
+                SizedBox(height: isTight ? 12 : 10),
                 TextButton.icon(
                   key: const Key('scanner-manual-input'),
                   style: TextButton.styleFrom(
                     minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    backgroundColor: AppColors.white.withValues(alpha: 0.14),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    backgroundColor: Colors.black.withValues(alpha: 0.48),
                     foregroundColor: AppColors.white,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(22),
-                      side: BorderSide(color: AppColors.white.withValues(alpha: 0.16)),
+                      borderRadius: BorderRadius.circular(999),
+                      side: BorderSide(color: AppColors.white.withValues(alpha: 0.18)),
                     ),
                   ),
                   onPressed: onManualInput,
                   icon: const Icon(Icons.keyboard_outlined, size: 18),
-                  label: const Text('Input Manual', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  label: const Text('Input Manual', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
               ],
             ),
@@ -512,7 +512,7 @@ class _ViewfinderPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = AppColors.primary
-      ..strokeWidth = 4
+      ..strokeWidth = 3.2
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
 
@@ -631,96 +631,148 @@ class _ScanResultSheet extends StatelessWidget {
         constraints: BoxConstraints(maxHeight: maxSheetHeight),
         decoration: const BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: found ? AppColors.primaryTint : AppColors.pendingTint,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  found ? 'KETEMU • ${result.code}' : 'TIDAK DITEMUKAN • ${result.code}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: found ? AppColors.primaryText : AppColors.pendingText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(color: AppColors.lineStrong, borderRadius: BorderRadius.circular(999)),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: found ? AppColors.primary : AppColors.pending,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      found ? 'Ditemukan · ${result.code}' : 'Tidak ditemukan · ${result.code}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: found ? AppColors.muted : AppColors.pendingText,
+                        fontSize: 13,
+                        fontWeight: found ? FontWeight.w500 : FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               if (found) ...[
                 Text(
                   product.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Stok di rak: ${product.currentStock} ${product.unit} • ${formatRupiah(product.sellingPrice)}',
+                  'Stok di rak: ${product.currentStock} ${product.unit} · ${formatRupiah(product.sellingPrice)}',
                   style: const TextStyle(
                     color: AppColors.muted,
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w500,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 FilledButton(
                   key: const Key('scanner-add-to-cart'),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                   onPressed: () => onAddToCart(product),
-                  child: const Text('+ Masuk Keranjang Transaksi'),
+                  child: const Text('+ Masuk Keranjang'),
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('scanner-view-detail'),
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
-                  onPressed: () => onViewDetail(product),
-                  child: const Text('Lihat Detail Produk'),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const Key('scanner-view-detail'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 46),
+                          side: const BorderSide(color: AppColors.line),
+                        ),
+                        onPressed: () => onViewDetail(product),
+                        child: const Text('Lihat Detail', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextButton(
+                        key: const Key('scanner-rescan'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 46),
+                          backgroundColor: AppColors.surfaceAlt,
+                          foregroundColor: AppColors.ink,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+                          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                        ),
+                        onPressed: onRescan,
+                        child: const Text('Scan Lagi', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ),
+                  ],
                 ),
               ] else ...[
                 const Text(
                   'Produk belum terdaftar',
-                  style: TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 const Text(
                   'Barcode tidak ditemukan di katalog aktif.',
-                  style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  style: TextStyle(color: AppColors.muted, fontSize: 13.5),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 FilledButton(
                   key: const Key('scanner-create-product'),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                   onPressed: () => onCreateProduct(result.code),
                   child: const Text('+ Tambah Produk Baru'),
                 ),
-              ],
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(
-                  key: const Key('scanner-rescan'),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size.fromHeight(kMinTouchTarget),
-                    backgroundColor: AppColors.surfaceAlt,
-                    foregroundColor: AppColors.inkSoft,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    key: const Key('scanner-rescan'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size.fromHeight(46),
+                      backgroundColor: AppColors.surfaceAlt,
+                      foregroundColor: AppColors.ink,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+                      textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                    ),
+                    onPressed: onRescan,
+                    child: const Text('Scan Lagi'),
                   ),
-                  onPressed: onRescan,
-                  child: const Text('Scan Barang Lain'),
                 ),
-              ),
+              ],
             ],
           ),
         ),

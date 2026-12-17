@@ -7,10 +7,11 @@ import 'package:stokflow/core/theme/app_theme.dart';
 void main() {
   final theme = buildAppTheme();
 
-  test('warna utama dan barang keluar sama dengan mockup', () {
-    expect(theme.colorScheme.primary, const Color(0xFF00AA5B));
-    expect(theme.colorScheme.secondary, const Color(0xFFFF5C00));
-    expect(AppColors.ink, const Color(0xFF0F172A));
+  test('warna utama dan barang keluar mengikuti palet Gojek Hijau', () {
+    expect(theme.colorScheme.primary, const Color(0xFF00AA13));
+    expect(theme.colorScheme.secondary, const Color(0xFFE8501A));
+    expect(AppColors.ink, const Color(0xFF1C1F1D));
+    expect(AppColors.canvas, const Color(0xFFF5F7F6));
   });
 
   test('target sentuh tombol dan field minimal 44 dp (AGENTS.md)', () {

@@ -14,7 +14,6 @@ import 'package:stokflow/domain/validation/new_transaction_validator.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
-import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 import 'package:stokflow/presentation/transactions/product_picker_sheet.dart';
 
@@ -243,40 +242,42 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
     final liveMap = {for (final p in activeProducts) p.id: p};
     final previewNumber = nextNumber == null ? null : '#$nextNumber';
 
+    final resolvedEntries = <(Product, int)>[
+      for (final entry in _cart.entries)
+        if (_resolveProduct(entry.key, liveMap) case final product?) (product, entry.value),
+    ];
+    final hasAnyInsufficient =
+        _type == TransactionType.stockOut && resolvedEntries.any((e) => e.$2 > e.$1.currentStock);
+
     final itemCount = _cart.length;
     final submitBase = _type == TransactionType.stockIn ? 'Simpan Barang Masuk' : 'Simpan Barang Keluar';
-    final submitLabel = itemCount > 0 ? '$submitBase ($itemCount Item)' : submitBase;
+    final submitLabel = itemCount > 0 ? '$submitBase · $itemCount Item' : submitBase;
 
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
+        backgroundColor: _type.color,
+        foregroundColor: AppColors.white,
         leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         titleSpacing: 0,
         title: const Text('Catat Transaksi', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           if (previewNumber != null)
             Padding(
-              padding: const EdgeInsets.only(right: 12, left: 6),
+              padding: const EdgeInsets.only(right: 14, left: 6),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 152),
-                  child: Container(
+                  constraints: const BoxConstraints(maxWidth: 156),
+                  child: Text(
+                    previewNumber,
                     key: const Key('tx-number-preview'),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceAlt,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.line),
-                    ),
-                    child: Text(
-                      previewNumber,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.inkSoft,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.white.withValues(alpha: 0.9),
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -288,17 +289,17 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
         children: [
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 _TypeSegmentedToggle(selected: _type, onChanged: _switchType),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     Expanded(
                       child: Semantics(
                         button: true,
-                        label: 'Tambah barang ke keranjang',
+                        label: 'Pilih produk untuk keranjang',
                         child: Material(
                           color: AppColors.white,
                           shape: RoundedRectangleBorder(
@@ -313,18 +314,23 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                               constraints: const BoxConstraints(minHeight: kControlHeight),
                               child: const Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 14),
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    '+ Tambah barang lain...',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.inkSoft,
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.add, size: 19, color: AppColors.muted),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Pilih produk...',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -356,34 +362,45 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 if (_formError != null) ...[
                   FormErrorBanner(key: const Key('tx-form-error'), message: _formError!),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                 ],
-                if (_cart.isEmpty)
+                if (resolvedEntries.isEmpty)
                   _EmptyCartCard(onPickProduct: _openPicker, onScanProduct: _scanAndAdd)
                 else
-                  for (final entry in _cart.entries) ...[
-                    if (_resolveProduct(entry.key, liveMap) case final product?) ...[
-                      _CartItemCard(
-                        key: Key('cart-item-${product.id}'),
-                        product: product,
-                        quantity: entry.value,
-                        type: _type,
-                        onDecrement: () => _decrement(product.id),
-                        onIncrement: () => _increment(product),
-                        onEditQuantity: () => _editQuantity(product, entry.value),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(kCardRadius),
+                      border: Border.all(
+                        color: hasAnyInsufficient ? AppColors.error.withValues(alpha: 0.45) : AppColors.line,
                       ),
-                      const SizedBox(height: 10),
-                    ],
-                  ],
-                const SizedBox(height: 10),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < resolvedEntries.length; i++) ...[
+                          if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
+                          _CartItemRow(
+                            key: Key('cart-item-${resolvedEntries[i].$1.id}'),
+                            product: resolvedEntries[i].$1,
+                            quantity: resolvedEntries[i].$2,
+                            type: _type,
+                            onDecrement: () => _decrement(resolvedEntries[i].$1.id),
+                            onIncrement: () => _increment(resolvedEntries[i].$1),
+                            onEditQuantity: () => _editQuantity(resolvedEntries[i].$1, resolvedEntries[i].$2),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 20),
                 const Text(
-                  'Catatan Transaksi (Opsional)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSoft),
+                  'Catatan (Opsional)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.muted),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 TextField(
                   key: const Key('tx-notes'),
                   controller: _notesController,
@@ -399,7 +416,7 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
             ),
           ),
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
             decoration: const BoxDecoration(
               color: AppColors.white,
               border: Border(top: BorderSide(color: AppColors.line)),
@@ -408,7 +425,11 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
               top: false,
               child: FilledButton(
                 key: const Key('tx-submit'),
-                style: FilledButton.styleFrom(backgroundColor: _type.color, foregroundColor: AppColors.white),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  backgroundColor: _type.color,
+                  foregroundColor: AppColors.white,
+                ),
                 onPressed: _submitting ? null : () => _submit(liveMap),
                 child: _submitting
                     ? const SizedBox(
@@ -541,11 +562,7 @@ class _TypeSegmentedToggle extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(kRadius),
-        border: Border.all(color: AppColors.line),
-      ),
+      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(kRadius)),
       child: Row(
         children: [
           tab(const Key('tx-type-in'), 'Barang Masuk', TransactionType.stockIn),
@@ -557,8 +574,8 @@ class _TypeSegmentedToggle extends StatelessWidget {
   }
 }
 
-class _CartItemCard extends StatelessWidget {
-  const _CartItemCard({
+class _CartItemRow extends StatelessWidget {
+  const _CartItemRow({
     required this.product,
     required this.quantity,
     required this.type,
@@ -591,10 +608,10 @@ class _CartItemCard extends StatelessWidget {
               height: kMinTouchTarget,
               child: Center(
                 child: Container(
-                  width: 28,
-                  height: 28,
+                  width: 32,
+                  height: 32,
                   decoration: const BoxDecoration(color: AppColors.surfaceAlt, shape: BoxShape.circle),
-                  child: const Icon(Icons.remove, size: 16, color: AppColors.inkSoft),
+                  child: const Icon(Icons.remove, size: 17, color: AppColors.inkSoft),
                 ),
               ),
             ),
@@ -611,12 +628,12 @@ class _CartItemCard extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
               child: Center(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Text(
                     '$quantity',
                     style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
                       color: insufficient ? AppColors.error : AppColors.ink,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -638,13 +655,13 @@ class _CartItemCard extends StatelessWidget {
               height: kMinTouchTarget,
               child: Center(
                 child: Container(
-                  width: 28,
-                  height: 28,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
                     color: atOutLimit ? AppColors.lineStrong : type.color,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.add, size: 16, color: AppColors.white),
+                  child: const Icon(Icons.add, size: 17, color: AppColors.white),
                 ),
               ),
             ),
@@ -659,98 +676,75 @@ class _CartItemCard extends StatelessWidget {
     final insufficient = type == TransactionType.stockOut && quantity > product.currentStock;
     final atOutLimit = type == TransactionType.stockOut && quantity >= product.currentStock;
 
-    final badgeBg = insufficient ? AppColors.errorTint : type.tint;
-    final badgeFg = insufficient ? AppColors.error : type.textColor;
-
-    final Widget projectedLine;
-    if (type == TransactionType.stockIn) {
-      projectedLine = Text(
-        'Stok akhir: ${product.currentStock + quantity} ${product.unit}',
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: AppColors.primaryText,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      );
-    } else if (!insufficient) {
-      projectedLine = Text(
-        'Sisa stok: ${product.currentStock - quantity} ${product.unit}',
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: AppColors.outText,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      );
-    } else {
-      projectedLine = Text(
+    final Widget stockLine;
+    if (insufficient) {
+      stockLine = Text(
         'Stok tidak mencukupi (tersisa ${product.currentStock})',
         key: Key('cart-stock-error-${product.id}'),
         style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
           color: AppColors.error,
           fontFeatures: [FontFeature.tabularFigures()],
         ),
       );
+    } else if (type == TransactionType.stockIn) {
+      stockLine = Text.rich(
+        TextSpan(
+          style: const TextStyle(fontSize: 12.5, color: AppColors.muted, fontFeatures: [FontFeature.tabularFigures()]),
+          children: [
+            TextSpan(text: 'Stok ${product.currentStock} ${product.unit} → '),
+            TextSpan(
+              text: 'Akhir ${product.currentStock + quantity} ${product.unit}',
+              style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.primaryText),
+            ),
+          ],
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      );
+    } else {
+      stockLine = Text.rich(
+        TextSpan(
+          style: const TextStyle(fontSize: 12.5, color: AppColors.muted, fontFeatures: [FontFeature.tabularFigures()]),
+          children: [
+            TextSpan(text: 'Stok ${product.currentStock} ${product.unit} → '),
+            TextSpan(
+              text: 'Sisa ${product.currentStock - quantity} ${product.unit}',
+              style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.outText),
+            ),
+          ],
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      );
     }
-
-    final monogram = ProductMonogram(name: product.name, size: 40, backgroundColor: badgeBg, foregroundColor: badgeFg);
 
     final stepper = _buildStepper(insufficient: insufficient, atOutLimit: atOutLimit);
 
     return Material(
-      color: AppColors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadius),
-        side: BorderSide(color: insufficient ? AppColors.error : AppColors.line),
-      ),
-      clipBehavior: Clip.antiAlias,
+      type: MaterialType.transparency,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isCompactWidth = constraints.maxWidth < 332 || quantity >= 1000;
+          final isCompactWidth = constraints.maxWidth < 312 || quantity >= 1000;
 
           if (isCompactWidth) {
             return Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+              padding: const EdgeInsets.fromLTRB(16, 14, 10, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      monogram,
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              product.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Stok awal: ${product.currentStock} ${product.unit}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.muted,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  Text(
+                    product.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
                   ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      Expanded(child: projectedLine),
-                      const SizedBox(width: 4),
+                      Expanded(child: stockLine),
+                      const SizedBox(width: 6),
                       stepper,
                     ],
                   ),
@@ -760,11 +754,9 @@ class _CartItemCard extends StatelessWidget {
           }
 
           return Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
             child: Row(
               children: [
-                monogram,
-                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -773,23 +765,14 @@ class _CartItemCard extends StatelessWidget {
                         product.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Stok awal: ${product.currentStock} ${product.unit}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      projectedLine,
+                      const SizedBox(height: 4),
+                      stockLine,
                     ],
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 6),
                 stepper,
               ],
             ),

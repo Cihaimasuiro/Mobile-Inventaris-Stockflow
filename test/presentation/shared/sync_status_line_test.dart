@@ -79,6 +79,13 @@ void main() {
       expect(productMonogramText('Detergen'), 'DETE');
       expect(productMonogramText('   ---   '), 'PRD');
     });
+
+    test('shortInitials membentuk 2 inisial tenang untuk avatar pemilik dan toko', () {
+      expect(shortInitials('Budi Santoso'), 'BS');
+      expect(shortInitials('Toko Maju Jaya'), 'TM');
+      expect(shortInitials('Sari'), 'SA');
+      expect(shortInitials('  ---  '), 'SF');
+    });
   });
 
   group('SyncStatusLine', () {

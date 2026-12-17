@@ -8,10 +8,22 @@ import 'package:stokflow/presentation/shared/status_chip.dart';
 /// Satu baris per TRANSAKSI (bukan per produk): satu transaksi bisa berisi banyak produk (FR-15).
 /// Satu item: nama produk dan `-5 pcs`. Banyak item: `Nama +N lainnya` dan `-7 unit`.
 class TransactionTile extends StatelessWidget {
-  const TransactionTile({required this.transaction, required this.onTap, super.key});
+  const TransactionTile({
+    required this.transaction,
+    required this.onTap,
+    this.grouped = false,
+    this.borderRadius,
+    super.key,
+  });
 
   final StockTransaction transaction;
   final VoidCallback onTap;
+
+  /// Jika `true`, tampil sebagai baris flat di dalam kontainer grup per tanggal.
+  final bool grouped;
+
+  /// Radius khusus untuk baris pertama/terakhir di dalam kontainer grup.
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) {
@@ -27,73 +39,90 @@ class TransactionTile extends StatelessWidget {
         : t.itemCount == 1
         ? '${t.type.sign}${first.quantity} ${first.unit}'
         : '${t.type.sign}${t.totalQuantity} unit';
+    final timeLabel = grouped ? formatClockTime(t.transactionAt) : formatTransactionTime(t.transactionAt);
+    final effectiveRadius = borderRadius ?? BorderRadius.circular(kRadius);
+
+    final content = InkWell(
+      borderRadius: effectiveRadius,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 74),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: t.type.tint, shape: BoxShape.circle),
+                  child: Icon(t.type.isIn ? Icons.arrow_downward : Icons.arrow_upward, color: t.type.color, size: 18),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.ink),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          quantity,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: t.type.textColor,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${t.number} · $timeLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.muted,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SyncStatusChip(status: t.syncStatus),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (grouped) {
+      return Material(type: MaterialType.transparency, child: content);
+    }
 
     return Material(
       color: AppColors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadius),
+        borderRadius: effectiveRadius,
         side: const BorderSide(color: AppColors.line),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kRadius),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 64),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(color: t.type.tint, borderRadius: BorderRadius.circular(10)),
-                  child: Icon(t.type.isIn ? Icons.arrow_downward : Icons.arrow_upward, color: t.type.color, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 4),
-                      // Wrap, bukan Row: saat sempit (teks besar/nomor panjang) chip turun ke baris berikutnya.
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(t.number, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                          SyncStatusChip(status: t.syncStatus),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      quantity,
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: t.type.textColor),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      formatTransactionTime(t.transactionAt),
-                      style: const TextStyle(fontSize: 11, color: AppColors.subtle),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      child: content,
     );
   }
 }

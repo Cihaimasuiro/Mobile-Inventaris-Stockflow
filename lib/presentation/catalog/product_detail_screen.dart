@@ -16,7 +16,6 @@ import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
-import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 
 /// Layar 07: Detail, Edit & Arsip Produk (FR-08).
@@ -228,16 +227,15 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     final headerArchived = loadedProduct?.status == ProductStatus.archived;
 
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
         leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         title: const Text('Detail Produk'),
         actions: [
-          if (loadedProduct != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(
-                child: ProductAppBarBadge(label: headerArchived ? 'Diarsipkan' : 'Mode Edit', muted: headerArchived),
-              ),
+          if (headerArchived)
+            const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Center(child: ProductAppBarBadge(label: 'Diarsipkan', muted: true)),
             ),
         ],
       ),
@@ -260,7 +258,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           final editable = !isArchived && !_submitting;
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
               _ProductSummaryCard(product: product),
@@ -276,7 +274,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                   decoration: BoxDecoration(
                     color: AppColors.pendingTint,
                     borderRadius: BorderRadius.circular(kRadius),
-                    border: Border.all(color: AppColors.pending.withValues(alpha: 0.4)),
+                    border: Border.all(color: AppColors.pending.withValues(alpha: 0.35)),
                   ),
                   child: const Row(
                     children: [
@@ -296,95 +294,85 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 const SizedBox(height: 12),
                 FormErrorBanner(key: const Key('product-form-error'), message: _formError!),
               ],
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(kRadius),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ProductTextField(
-                      fieldKey: const Key('product-name'),
-                      label: 'Nama Produk *',
-                      controller: _name,
-                      error: _fieldErrors['name'],
+              const SizedBox(height: 18),
+              ProductTextField(
+                fieldKey: const Key('product-name'),
+                label: 'Nama Produk *',
+                controller: _name,
+                error: _fieldErrors['name'],
+                enabled: editable,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => _clearFieldError('name'),
+              ),
+              const SizedBox(height: 16),
+              ProductBarcodeField(
+                label: 'Kode Barcode / SKU',
+                controller: _barcode,
+                error: _fieldErrors['skuBarcode'],
+                enabled: editable,
+                onScan: _scanBarcode,
+                onChanged: (_) => _clearFieldError('skuBarcode'),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: ProductUnitDropdown(
+                      label: 'Satuan',
+                      value: _unit,
+                      error: _fieldErrors['unit'],
                       enabled: editable,
-                      textInputAction: TextInputAction.next,
-                      onChanged: (_) => _clearFieldError('name'),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() {
+                          _unit = value;
+                          _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('unit');
+                          _formError = null;
+                        });
+                      },
                     ),
-                    const SizedBox(height: 14),
-                    ProductBarcodeField(
-                      label: 'Kode Barcode / SKU',
-                      controller: _barcode,
-                      error: _fieldErrors['skuBarcode'],
-                      enabled: editable,
-                      onScan: _scanBarcode,
-                      onChanged: (_) => _clearFieldError('skuBarcode'),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: ProductUnitDropdown(
-                            label: 'Satuan',
-                            value: _unit,
-                            error: _fieldErrors['unit'],
-                            enabled: editable,
-                            onChanged: (value) {
-                              if (value == null) return;
-                              setState(() {
-                                _unit = value;
-                                _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('unit');
-                                _formError = null;
-                              });
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ProductTextField(
-                            fieldKey: const Key('product-cost-price'),
-                            label: 'Harga Modal',
-                            controller: _costPrice,
-                            hint: '0',
-                            prefixText: 'Rp ',
-                            error: _fieldErrors['costPrice'],
-                            enabled: editable,
-                            keyboardType: TextInputType.number,
-                            textInputAction: TextInputAction.next,
-                            inputFormatters: const [RupiahInputFormatter()],
-                            onChanged: (_) => _clearFieldError('costPrice'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    ProductTextField(
-                      fieldKey: const Key('product-selling-price'),
-                      label: 'Harga Jual *',
-                      controller: _sellingPrice,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ProductTextField(
+                      fieldKey: const Key('product-cost-price'),
+                      label: 'Harga Modal',
+                      controller: _costPrice,
                       hint: '0',
                       prefixText: 'Rp ',
-                      error: _fieldErrors['sellingPrice'],
+                      error: _fieldErrors['costPrice'],
                       enabled: editable,
-                      highlight: true,
                       keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.done,
+                      textInputAction: TextInputAction.next,
                       inputFormatters: const [RupiahInputFormatter()],
-                      onChanged: (_) => _clearFieldError('sellingPrice'),
-                      onSubmitted: editable ? (_) => _update() : null,
+                      onChanged: (_) => _clearFieldError('costPrice'),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 16),
+              ProductTextField(
+                fieldKey: const Key('product-selling-price'),
+                label: 'Harga Jual *',
+                controller: _sellingPrice,
+                hint: '0',
+                prefixText: 'Rp ',
+                error: _fieldErrors['sellingPrice'],
+                enabled: editable,
+                boldValue: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                inputFormatters: const [RupiahInputFormatter()],
+                onChanged: (_) => _clearFieldError('sellingPrice'),
+                onSubmitted: editable ? (_) => _update() : null,
+              ),
+              const SizedBox(height: 24),
+              const Divider(height: 1, color: AppColors.line),
               const SizedBox(height: 16),
               FilledButton(
                 key: const Key('product-update'),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                 onPressed: editable ? _update : null,
                 child: _submitting
                     ? const SizedBox(
@@ -394,19 +382,19 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       )
                     : const Text('Simpan Perubahan'),
               ),
-              const SizedBox(height: 10),
-              FilledButton(
-                key: const Key('product-archive'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.errorTint,
-                  foregroundColor: AppColors.error,
-                  disabledBackgroundColor: AppColors.surfaceAlt,
-                  disabledForegroundColor: AppColors.subtle,
-                  minimumSize: const Size.fromHeight(kControlHeight),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton(
+                  key: const Key('product-archive'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    disabledForegroundColor: AppColors.subtle,
+                    minimumSize: const Size(double.infinity, kControlHeight),
+                    textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: editable ? () => _confirmAndArchive(product) : null,
+                  child: const Text('Arsipkan Produk'),
                 ),
-                onPressed: editable ? () => _confirmAndArchive(product) : null,
-                child: const Text('Arsipkan Produk'),
               ),
             ],
           );
@@ -486,102 +474,114 @@ class _ProductSummaryCard extends StatelessWidget {
     final isArchived = product.status == ProductStatus.archived;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(kRadius),
+        borderRadius: BorderRadius.circular(kCardRadius),
         border: Border.all(color: AppColors.line),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ProductMonogram(name: product.name, backgroundColor: isArchived ? AppColors.muted : AppColors.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    product.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                      letterSpacing: -0.2,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'SKU: ${product.skuBarcode ?? '-'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'SKU ${product.skuBarcode ?? '-'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.muted,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SyncStatusChip(status: product.syncStatus),
+                      Text(
+                        '· ${formatFullDateTime(product.updatedAt)}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.muted,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      if (isArchived) const _ArchivedChip(),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 12), color: AppColors.line),
+            ConstrainedBox(
+              key: const Key('product-stock-card'),
+              constraints: const BoxConstraints(minWidth: 68, maxWidth: 98),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
                       children: [
-                        SyncStatusChip(status: product.syncStatus),
-                        if (isArchived) const _ArchivedChip(),
+                        Text(
+                          '${product.currentStock}',
+                          key: const Key('product-current-stock'),
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: isArchived ? AppColors.muted : AppColors.primaryText,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          product.unit,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: isArchived ? AppColors.muted : AppColors.primaryText,
+                          ),
+                        ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Stok saat ini',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Container(
-                key: const Key('product-stock-card'),
-                constraints: const BoxConstraints(minWidth: 64),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isArchived ? AppColors.surfaceAlt : AppColors.primarySoft,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: isArchived ? AppColors.line : AppColors.primaryLine),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      'STOK',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                        color: isArchived ? AppColors.muted : AppColors.primaryText,
-                      ),
-                    ),
-                    Text(
-                      '${product.currentStock}',
-                      key: const Key('product-current-stock'),
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: isArchived ? AppColors.inkSoft : AppColors.primaryText,
-                      ),
-                    ),
-                    Text(
-                      product.unit,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: isArchived ? AppColors.muted : AppColors.primaryText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
-            child: Divider(height: 1, color: AppColors.line),
-          ),
-          Text(
-            'Diperbarui: ${formatFullDateTime(product.updatedAt)}',
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

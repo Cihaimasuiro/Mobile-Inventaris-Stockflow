@@ -9,6 +9,7 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/transaction_number.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/stokflow_logo.dart';
 
 /// Layar 01: Masuk dan Daftar Baru (+ buat toko). FR-01 sampai FR-03.
 /// Setelah sukses, navigasi dilakukan auth guard di router (sesi berubah), bukan di sini.
@@ -151,18 +152,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _Hero(),
+            const _BrandHeader(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 32),
               child: AutofillGroup(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _ModeTabs(mode: _mode, onChanged: _switchMode),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     if (_formError != null) ...[
                       FormErrorBanner(key: const Key('auth-form-error'), message: _formError!),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                     ],
                     if (register) ...[
                       _LabeledField(
@@ -177,7 +178,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         textInputAction: TextInputAction.next,
                         onChanged: (_) => _clearFieldError('name'),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                     ],
                     _LabeledField(
                       fieldKey: const Key('auth-identifier'),
@@ -197,30 +198,23 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         });
                       },
                       suffix: looksLikeEmailOrPhone(_identifier.text)
-                          ? Center(
+                          ? const Center(
                               widthFactor: 1,
                               child: Padding(
-                                padding: const EdgeInsets.only(right: 10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.primaryTint,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text(
-                                    'Valid',
-                                    style: TextStyle(
-                                      color: AppColors.primaryText,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                padding: EdgeInsets.only(right: 14),
+                                child: Text(
+                                  'Valid',
+                                  style: TextStyle(
+                                    color: AppColors.primaryText,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ),
                             )
                           : null,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     _LabeledField(
                       fieldKey: const Key('auth-password'),
                       label: 'PIN / Kata Sandi',
@@ -237,14 +231,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.primaryText,
                           minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                         onPressed: () => setState(() => _showPassword = !_showPassword),
                         child: Text(_showPassword ? 'Sembunyikan' : 'Tampilkan'),
                       ),
                     ),
                     if (register) ...[
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       _LabeledField(
                         fieldKey: const Key('auth-business-name'),
                         label: 'Nama Toko',
@@ -257,7 +252,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         textInputAction: TextInputAction.next,
                         onChanged: (_) => _clearFieldError('businessName'),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       _BusinessTypeDropdown(
                         value: _businessType,
                         error: _fieldErrors['businessType'],
@@ -273,7 +268,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           });
                         },
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       _LabeledField(
                         fieldKey: const Key('auth-business-code'),
                         label: 'Kode Toko',
@@ -293,9 +288,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         onSubmitted: (_) => _submit(),
                       ),
                     ],
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 24),
                     FilledButton(
                       key: const Key('auth-submit'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                      ),
                       onPressed: _submitting ? null : _submit,
                       child: _submitting
                           ? const SizedBox(
@@ -303,10 +302,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               height: 20,
                               child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
                             )
-                          : Text(register ? 'Buat Toko & Masuk' : 'Lanjut ke Toko Saya'),
+                          : Text(register ? 'Buat Toko & Masuk' : 'Masuk ke Toko'),
                     ),
-                    const SizedBox(height: 16),
-                    const _OfflineBanner(),
                   ],
                 ),
               ),
@@ -318,20 +315,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 }
 
-class _Hero extends StatelessWidget {
-  const _Hero();
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 28, 20, 28),
+      padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 24, 20, 28),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [AppColors.primary, AppColors.primaryDark],
         ),
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,10 +336,11 @@ class _Hero extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.inventory_2_outlined, color: AppColors.primary),
+                width: 42,
+                height: 42,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(12)),
+                child: const StokflowLogo(key: Key('auth-logo'), size: 34),
               ),
               const SizedBox(width: 10),
               const Column(
@@ -350,28 +348,33 @@ class _Hero extends StatelessWidget {
                 children: [
                   Text(
                     'StokFlow',
-                    style: TextStyle(color: AppColors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      color: AppColors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
                   ),
-                  Text('Inventaris UMKM', style: TextStyle(color: AppColors.primaryTint, fontSize: 11)),
+                  Text('Inventaris UMKM', style: TextStyle(color: AppColors.primaryTint, fontSize: 11.5)),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 24),
           const Text(
-            'Atur stok toko\nsecepat scan barcode!',
+            'Kelola stok toko\nlebih cepat.',
             style: TextStyle(
               color: AppColors.white,
-              fontSize: 24,
+              fontSize: 26,
               fontWeight: FontWeight.w800,
-              height: 1.2,
-              letterSpacing: -0.3,
+              height: 1.15,
+              letterSpacing: -0.5,
             ),
           ),
           const SizedBox(height: 8),
           const Text(
-            'Tanpa ribet buku tulis, tetap jalan meski sinyal hilang.',
-            style: TextStyle(color: AppColors.primaryTint, fontSize: 13, height: 1.35),
+            'Catat barang masuk dan keluar langsung dari HP.',
+            style: TextStyle(color: AppColors.primaryTint, fontSize: 13.5, height: 1.4),
           ),
         ],
       ),
@@ -395,15 +398,15 @@ class _ModeTabs extends StatelessWidget {
           selected: selected,
           child: InkWell(
             key: key,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(999),
             onTap: () => onChanged(value),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: const Duration(milliseconds: 160),
               alignment: Alignment.center,
               constraints: const BoxConstraints(minHeight: kMinTouchTarget),
               decoration: BoxDecoration(
                 color: selected ? AppColors.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
                 label,
@@ -423,7 +426,7 @@ class _ModeTabs extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(kRadius)),
+      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(999)),
       child: Row(
         children: [
           tab(const Key('tab-login'), 'Masuk', _Mode.login),
@@ -548,43 +551,6 @@ class _BusinessTypeDropdown extends StatelessWidget {
           onChanged: enabled ? onChanged : null,
         ),
       ],
-    );
-  }
-}
-
-class _OfflineBanner extends StatelessWidget {
-  const _OfflineBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.primarySoft,
-        borderRadius: BorderRadius.circular(kRadius),
-        border: Border.all(color: AppColors.primaryLine),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.check_circle, color: AppColors.primary, size: 22),
-          SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '100% Offline-First Ready',
-                  style: TextStyle(color: AppColors.primaryText, fontSize: 13, fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  'Semua stok aman di HP & auto-sync.',
-                  style: TextStyle(color: AppColors.primaryText, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

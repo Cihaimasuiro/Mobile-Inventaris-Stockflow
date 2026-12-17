@@ -106,10 +106,20 @@ class _ScanBarButton extends StatelessWidget {
                 Container(
                   width: 44,
                   height: 44,
-                  decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.22),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
                   child: const Icon(Icons.qr_code_scanner, color: AppColors.white, size: 22),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 const Text(
                   'Scan',
                   maxLines: 1,
@@ -143,7 +153,7 @@ class _BarItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.primaryText : AppColors.muted;
+    final color = selected ? AppColors.primary : AppColors.muted;
     return Semantics(
       button: true,
       selected: selected,
@@ -152,13 +162,20 @@ class _BarItem extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(selected ? activeIcon : icon, color: color, size: 24),
-                const SizedBox(height: 3),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: selected ? 24 : 0,
+                  height: 3,
+                  margin: const EdgeInsets.only(bottom: 4),
+                  decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(999)),
+                ),
+                Icon(selected ? activeIcon : icon, color: color, size: 22),
+                const SizedBox(height: 2),
                 Text(
                   label,
                   maxLines: 1,

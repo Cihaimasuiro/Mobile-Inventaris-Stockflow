@@ -11,6 +11,7 @@ import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
+import 'package:stokflow/presentation/shared/stokflow_logo.dart';
 
 import '../../support/pump_app.dart';
 
@@ -96,19 +97,18 @@ void main() {
   });
 
   group('Masuk', () {
-    testWidgets('belum login: tampil layar masuk sesuai mockup layar 01 dengan tab hijau aktif dan hint', (
-      tester,
-    ) async {
+    testWidgets('belum login: tampil layar masuk editorial bersih dengan tab putih aktif dan hint', (tester) async {
       await pumpApp(tester, loggedIn: false);
 
-      expect(find.text('Atur stok toko\nsecepat scan barcode!'), findsOneWidget);
-      expect(find.text('Tanpa ribet buku tulis, tetap jalan meski sinyal hilang.'), findsOneWidget);
+      expect(find.byKey(const Key('auth-logo')), findsOneWidget);
+      expect(find.byType(StokflowLogo), findsOneWidget);
+      expect(find.text('Kelola stok toko\nlebih cepat.'), findsOneWidget);
+      expect(find.text('Catat barang masuk dan keluar langsung dari HP.'), findsOneWidget);
       expect(find.text('Masuk'), findsOneWidget);
       expect(find.text('Daftar Baru'), findsOneWidget);
       expect(find.text('Nomor HP atau Email'), findsOneWidget);
       expect(find.text('PIN / Kata Sandi'), findsOneWidget);
-      expect(find.text('Lanjut ke Toko Saya'), findsOneWidget);
-      expect(find.text('100% Offline-First Ready'), findsOneWidget);
+      expect(find.text('Masuk ke Toko'), findsOneWidget);
 
       final idField = tester.widget<TextField>(find.byKey(const Key('auth-identifier')));
       final passField = tester.widget<TextField>(find.byKey(const Key('auth-password')));
@@ -167,7 +167,7 @@ void main() {
       expect(repo.loginCalls, 1);
       expect(find.byKey(const Key('auth-form-error')), findsOneWidget);
       expect(find.text('Identitas atau kata sandi salah.'), findsOneWidget);
-      expect(find.text('Lanjut ke Toko Saya'), findsOneWidget);
+      expect(find.text('Masuk ke Toko'), findsOneWidget);
     });
 
     testWidgets('kesalahan tak terduga (non-AppException) tertangkap rapi via messageOf', (tester) async {

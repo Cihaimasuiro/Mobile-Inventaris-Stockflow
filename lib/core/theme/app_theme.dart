@@ -5,10 +5,13 @@ import 'app_colors.dart';
 /// Tinggi minimum target sentuh (AGENTS.md: minimal 44x44 dp).
 const double kMinTouchTarget = 44;
 
-/// Tinggi field dan tombol utama sesuai mockup.
+/// Tinggi field dan tombol utama.
 const double kControlHeight = 48;
 
 const double kRadius = 12;
+
+/// Radius kartu grup putih berpemisah hairline.
+const double kCardRadius = 16;
 
 ThemeData buildAppTheme() {
   const scheme = ColorScheme(
@@ -36,21 +39,21 @@ ThemeData buildAppTheme() {
     scaffoldBackgroundColor: AppColors.canvas,
     dividerColor: AppColors.line,
     appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.white,
-      foregroundColor: AppColors.ink,
+      backgroundColor: AppColors.primary,
+      foregroundColor: AppColors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(color: AppColors.ink, fontSize: 18, fontWeight: FontWeight.w700),
+      titleTextStyle: TextStyle(color: AppColors.white, fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2),
     ),
     textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.ink),
-      titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+      titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.ink, letterSpacing: -0.3),
+      titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink, letterSpacing: -0.1),
       bodyLarge: TextStyle(fontSize: 15, color: AppColors.ink),
       bodyMedium: TextStyle(fontSize: 14, color: AppColors.ink),
       bodySmall: TextStyle(fontSize: 12, color: AppColors.muted),
       labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-      labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.2),
+      labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -67,6 +70,7 @@ ThemeData buildAppTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        elevation: 0,
         minimumSize: const Size.fromHeight(kControlHeight),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
         textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
@@ -76,17 +80,23 @@ ThemeData buildAppTheme() {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(kControlHeight),
         foregroundColor: AppColors.ink,
+        backgroundColor: AppColors.white,
         side: const BorderSide(color: AppColors.lineStrong),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-        foregroundColor: AppColors.primary,
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        foregroundColor: AppColors.primaryText,
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kCardRadius)),
     ),
   );
 }

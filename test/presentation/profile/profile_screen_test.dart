@@ -121,8 +121,7 @@ void main() {
       expect(find.byKey(const Key('profile-store-card')), findsOneWidget);
       expect(find.byType(ProductMonogram), findsOneWidget);
       expect(find.text(kDemoSession.businessName), findsOneWidget);
-      expect(find.text('Kode Toko: ${kDemoSession.businessCode}'), findsOneWidget);
-      expect(find.text('Pemilik: ${kDemoSession.userName} (Owner)'), findsOneWidget);
+      expect(find.text('Kode ${kDemoSession.businessCode} · ${kDemoSession.userName} (Owner)'), findsOneWidget);
       expect(
         find.descendant(of: find.byKey(const Key('profile-business-status')), matching: find.text('Aktif')),
         findsOneWidget,
@@ -250,11 +249,6 @@ void main() {
       final sync = InMemorySyncRepository(backend, backend.requireSession);
 
       await _pumpProfile(tester, authRepo: InMemoryAuthRepository(backend), syncRepo: sync);
-
-      expect(
-        find.text('Semua data tersimpan aman di HP dan tersinkron otomatis saat koneksi tersedia.'),
-        findsOneWidget,
-      );
 
       final logoutBtn = find.byKey(const Key('profile-logout'));
       await tester.ensureVisible(logoutBtn);

@@ -215,7 +215,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Tambah Produk'), findsOneWidget);
-      expect(find.text('Baru'), findsOneWidget);
+      expect(find.text('Baru'), findsNothing);
 
       // Stok awal default kosong dengan hint '0' agar mengetik '24' menghasilkan '24' (bukan '024').
       final stockField = tester.widget<TextField>(find.byKey(const Key('product-initial-stock')));
@@ -379,12 +379,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Detail Produk'), findsOneWidget);
-      expect(find.text('Mode Edit'), findsOneWidget);
-      expect(find.text('SKU: ${target.skuBarcode}'), findsOneWidget);
-      expect(find.text('STOK'), findsOneWidget);
+      expect(find.text('Mode Edit'), findsNothing);
+      expect(find.text('SKU ${target.skuBarcode}'), findsOneWidget);
+      expect(find.text('Stok saat ini'), findsOneWidget);
       expect(find.byKey(const Key('product-current-stock')), findsOneWidget);
       expect(find.text('$originalStock'), findsOneWidget);
-      expect(find.textContaining('Diperbarui: '), findsOneWidget);
+      expect(find.textContaining('· '), findsOneWidget);
       expect(find.byKey(const Key('product-initial-stock')), findsNothing);
 
       await tester.enterText(find.byKey(const Key('product-name')), 'Kopi Susu Special');
@@ -522,7 +522,7 @@ void main() {
       final scanBtn = tester.widget<FilledButton>(find.byKey(const Key('product-scan-barcode')));
       final unitDropdown = tester.widget<DropdownButton<String>>(find.byKey(const Key('product-unit')));
       final updateBtn = tester.widget<FilledButton>(find.byKey(const Key('product-update')));
-      final archiveBtn = tester.widget<FilledButton>(find.byKey(const Key('product-archive')));
+      final archiveBtn = tester.widget<TextButton>(find.byKey(const Key('product-archive')));
 
       expect(nameField.enabled, isFalse);
       expect(barcodeField.enabled, isFalse);

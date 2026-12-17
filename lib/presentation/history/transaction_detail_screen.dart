@@ -12,11 +12,10 @@ import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
-import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 
-/// Layar 08: Detail Transaksi (FR-17, FR-21). Nomor, status sinkronisasi (dengan aksi Coba lagi
-/// untuk FAILED), rincian barang beserta harga modal saat transaksi, catatan, pencatat, waktu.
+/// Layar 08: Detail Transaksi (FR-17, FR-21). Gaya struk editorial bersih dengan status sinkronisasi
+/// (aksi Coba lagi untuk FAILED), rincian barang yang dapat diketuk ke Detail Produk, dan metadata.
 class TransactionDetailScreen extends ConsumerWidget {
   const TransactionDetailScreen({required this.transactionId, super.key});
 
@@ -26,15 +25,18 @@ class TransactionDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final transaction = ref.watch(transactionDetailProvider(transactionId));
     final value = transaction.value;
+    void onBack() => popOrGo(context, AppRoutes.history);
+
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       appBar: AppBar(
-        leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.history)),
+        leading: BackButton(onPressed: onBack),
         title: const Text('Detail Transaksi'),
         actions: [
           if (value != null)
             Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Center(child: SyncStatusChip(status: value.syncStatus)),
+              padding: const EdgeInsets.only(right: 14),
+              child: Center(child: SyncStatusChip(status: value.syncStatus, fontSize: 12, onDark: true)),
             ),
         ],
       ),
@@ -49,17 +51,33 @@ class TransactionDetailScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               )
-            : _DetailBody(transaction: t, onBack: () => popOrGo(context, AppRoutes.history)),
+            : _DetailBody(transaction: t),
       ),
+      bottomNavigationBar: value == null
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                decoration: const BoxDecoration(
+                  color: AppColors.white,
+                  border: Border(top: BorderSide(color: AppColors.line)),
+                ),
+                child: OutlinedButton(
+                  key: const Key('detail-back'),
+                  onPressed: onBack,
+                  child: const Text('Kembali ke Riwayat'),
+                ),
+              ),
+            ),
     );
   }
 }
 
 class _DetailBody extends ConsumerWidget {
-  const _DetailBody({required this.transaction, required this.onBack});
+  const _DetailBody({required this.transaction});
 
   final StockTransaction transaction;
-  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -69,79 +87,102 @@ class _DetailBody extends ConsumerWidget {
         ? '${session.userName} (Owner)'
         : 'Pengguna lain';
     final sign = t.type.sign;
-    final infoRows = <Widget>[
-      _InfoRow(label: 'Waktu Kejadian', value: formatFullDateTime(t.transactionAt)),
-      _InfoRow(label: 'Dicatat Oleh', value: recordedBy),
-      _InfoRow(label: 'Total Item & Unit', value: '${t.itemCount} Produk • $sign${t.totalQuantity} Unit'),
-      if ((t.notes ?? '').trim().isNotEmpty) _InfoRow(label: 'Catatan', value: t.notes!.trim()),
-    ];
+    final trimmedNotes = (t.notes ?? '').trim();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.only(bottom: 24),
       children: [
         Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: t.type.tint,
-            borderRadius: BorderRadius.circular(kRadius),
-            border: Border.all(color: t.type.color.withValues(alpha: 0.2)),
-          ),
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: '${t.type.label}  ',
-                  style: TextStyle(color: t.type.textColor, fontWeight: FontWeight.w800),
+          color: AppColors.white,
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                t.type.label,
+                style: TextStyle(
+                  color: t.type.textColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
                 ),
-                TextSpan(
-                  text: '#${t.number}',
-                  style: const TextStyle(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '#${t.number}',
+                key: const Key('detail-number'),
+                style: const TextStyle(
+                  color: AppColors.ink,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
-              ],
-            ),
-            key: const Key('detail-number'),
-            style: const TextStyle(fontSize: 14),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _Card(
-          children: [
-            for (var i = 0; i < infoRows.length; i++) ...[
-              if (i > 0) const Divider(height: 1, color: AppColors.line),
-              infoRows[i],
-            ],
-          ],
-        ),
-        const SizedBox(height: 16),
-        Text('Rincian Barang (${t.itemCount} Item)', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        _Card(
-          children: [
-            for (var i = 0; i < t.items.length; i++) ...[
-              if (i > 0) const Divider(height: 1, color: AppColors.line),
-              _ItemRow(
-                item: t.items[i],
-                type: t.type,
-                onTap: () => context.push(AppRoutes.product(t.items[i].productId)),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${formatFullDateTime(t.transactionAt)} · $recordedBy',
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 13,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
             ],
-          ],
+          ),
         ),
-        const SizedBox(height: 12),
-        _SyncInfo(transaction: t),
-        const SizedBox(height: 16),
-        OutlinedButton(key: const Key('detail-back'), onPressed: onBack, child: const Text('Kembali ke Riwayat')),
+        const Divider(height: 1, thickness: 1, color: AppColors.line),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (t.syncStatus != SyncStatus.synced) ...[_SyncAlertCard(transaction: t), const SizedBox(height: 16)],
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text(
+                  'Rincian Barang (${t.itemCount} Item)',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.muted),
+                ),
+              ),
+              _Card(
+                children: [
+                  for (var i = 0; i < t.items.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: AppColors.line),
+                    _ItemRow(
+                      item: t.items[i],
+                      type: t.type,
+                      onTap: () => context.push(AppRoutes.product(t.items[i].productId)),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              _Card(
+                children: [
+                  _InfoRow(
+                    label: 'Total',
+                    value: '${t.itemCount} Produk · $sign${t.totalQuantity} Unit',
+                    valueWeight: FontWeight.w700,
+                  ),
+                  if (trimmedNotes.isNotEmpty) ...[
+                    const Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: AppColors.line),
+                    _InfoRow(label: 'Catatan', value: trimmedNotes),
+                  ],
+                  const Divider(height: 1, thickness: 1, indent: 16, endIndent: 16, color: AppColors.line),
+                  _SyncIdRow(id: t.id),
+                ],
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
 }
 
-class _SyncInfo extends ConsumerWidget {
-  const _SyncInfo({required this.transaction});
+class _SyncAlertCard extends ConsumerWidget {
+  const _SyncAlertCard({required this.transaction});
 
   final StockTransaction transaction;
 
@@ -159,40 +200,26 @@ class _SyncInfo extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = transaction;
-    final (background, borderColor, color, icon, message) = switch (t.syncStatus) {
-      SyncStatus.synced => (
-        AppColors.primarySoft,
-        AppColors.primaryLine,
-        AppColors.primaryText,
-        Icons.cloud_done_outlined,
-        'Tersinkron ke Cloud Server',
-      ),
-      SyncStatus.pending => (
-        AppColors.pendingTint,
-        AppColors.pending.withValues(alpha: 0.4),
-        AppColors.pendingText,
-        Icons.schedule,
-        'Menunggu sinkronisasi. Data aman di HP.',
-      ),
-      SyncStatus.failed => (
-        AppColors.errorTint,
-        AppColors.error.withValues(alpha: 0.28),
-        AppColors.error,
-        Icons.error_outline,
-        'Ditolak server: ${syncErrorMessage(t.syncErrorCode)}',
-      ),
-    };
+    final isFailed = t.syncStatus == SyncStatus.failed;
+    final background = isFailed ? AppColors.errorTint : AppColors.pendingTint;
+    final borderColor = isFailed ? AppColors.error.withValues(alpha: 0.28) : AppColors.pending.withValues(alpha: 0.35);
+    final color = isFailed ? AppColors.error : AppColors.pendingText;
+    final icon = isFailed ? Icons.error_outline : Icons.schedule;
+    final message = isFailed
+        ? 'Ditolak server: ${syncErrorMessage(t.syncErrorCode)}'
+        : 'Menunggu sinkronisasi. Data aman di HP.';
+
     return Semantics(
-      liveRegion: t.syncStatus == SyncStatus.failed,
+      liveRegion: isFailed,
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: background,
-          borderRadius: BorderRadius.circular(kRadius),
+          borderRadius: BorderRadius.circular(kCardRadius),
           border: Border.all(color: borderColor),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -206,15 +233,13 @@ class _SyncInfo extends ConsumerWidget {
                   child: Text(
                     message,
                     key: const Key('detail-sync-message'),
-                    style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13, height: 1.3),
+                    style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13, height: 1.35),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            SelectableText('ID: ${t.id}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
-            if (t.syncStatus == SyncStatus.failed) ...[
-              const SizedBox(height: 10),
+            if (isFailed) ...[
+              const SizedBox(height: 12),
               FilledButton(
                 key: const Key('detail-retry'),
                 style: FilledButton.styleFrom(
@@ -243,7 +268,7 @@ class _Card extends StatelessWidget {
       color: AppColors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kRadius),
+        borderRadius: BorderRadius.circular(kCardRadius),
         side: const BorderSide(color: AppColors.line),
       ),
       child: Column(children: children),
@@ -267,13 +292,11 @@ class _ItemRow extends StatelessWidget {
         key: Key('detail-item-${item.productId}'),
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+          constraints: const BoxConstraints(minHeight: 64),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             child: Row(
               children: [
-                ProductMonogram(name: item.productName, size: 40, borderRadius: 8, soft: true),
-                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,15 +305,15 @@ class _ItemRow extends StatelessWidget {
                         item.productName,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.ink),
+                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.ink),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
-                        'Modal: ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
+                        'Modal ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 12.5,
                           color: AppColors.muted,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -298,12 +321,12 @@ class _ItemRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Text(
                   '${type.sign}${item.quantity} ${item.unit}',
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: type.textColor,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -320,31 +343,66 @@ class _ItemRow extends StatelessWidget {
 }
 
 class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.label, required this.value});
+  const _InfoRow({required this.label, required this.value, this.valueWeight = FontWeight.w500});
 
   final String label;
   final String value;
+  final FontWeight valueWeight;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 108, maxWidth: 124),
-            child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+            constraints: const BoxConstraints(minWidth: 88, maxWidth: 112),
+            child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: valueWeight,
                 color: AppColors.ink,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SyncIdRow extends StatelessWidget {
+  const _SyncIdRow({required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 88, maxWidth: 112),
+            child: const Text('ID Sinkron', style: TextStyle(fontSize: 13, color: AppColors.muted)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SelectableText(
+              id,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.muted,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),

@@ -40,16 +40,19 @@ void main() {
     expect(find.text('-2 dus'), findsOneWidget);
   });
 
-  testWidgets('nomor memakai format [KODE]-[TAHUN]-[URUT6] dan chip status tampil', (tester) async {
+  testWidgets('nomor memakai format [KODE]-[TAHUN]-[URUT6], dikelompokkan tanggal, dan titik status tampil', (
+    tester,
+  ) async {
     final h = await pumpApp(tester);
     await h.openHistory();
 
     final numbers = h.backend.transactions.map((t) => t.number).toList();
     expect(numbers.first, matches(RegExp(r'^TMJ01-\d{4}-000001$')));
-    expect(find.text(numbers.last), findsOneWidget);
-    expect(find.text('SYNCED'), findsNWidgets(3));
-    expect(find.text('PENDING'), findsOneWidget);
-    expect(find.text('FAILED'), findsOneWidget);
+    expect(find.textContaining(numbers.last), findsOneWidget);
+    expect(find.text('HARI INI'), findsOneWidget);
+    expect(find.text('Tersinkron'), findsNWidgets(3));
+    expect(find.text('Menunggu'), findsOneWidget);
+    expect(find.text('Gagal'), findsOneWidget);
   });
 
   testWidgets('filter Masuk (IN), Keluar (OUT), dan Semua', (tester) async {
@@ -103,19 +106,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('sync-status-line')), findsNothing);
-      expect(find.text('FAILED'), findsNothing);
-      expect(find.text('SYNCED'), findsNWidgets(5));
+      expect(find.text('Gagal'), findsNothing);
+      expect(find.text('Tersinkron'), findsNWidgets(5));
     });
 
-    testWidgets('Sync Now mengirim yang PENDING, yang FAILED tetap menunggu Coba lagi', (tester) async {
+    testWidgets('Sinkronkan mengirim yang Menunggu, yang Gagal tetap menunggu Coba lagi', (tester) async {
       final h = await pumpApp(tester);
       await h.openHistory();
 
       await tester.tap(find.byKey(const Key('sync-now')));
       await tester.pumpAndSettle();
 
-      expect(find.text('PENDING'), findsNothing);
-      expect(find.text('FAILED'), findsOneWidget);
+      expect(find.text('Menunggu'), findsNothing);
+      expect(find.text('Gagal'), findsOneWidget);
       expect(find.text('1 gagal'), findsOneWidget);
     });
   });
@@ -175,8 +178,9 @@ void main() {
     final historyListFinder = find.descendant(of: find.byType(HistoryScreen), matching: find.byType(ListView));
     final historyScrollable = find.descendant(of: historyListFinder, matching: find.byType(Scrollable));
 
-    // Halaman pertama: 50 transaksi + 1 tombol Muat lebih banyak = 51 item.
-    expect(tester.widget<ListView>(historyListFinder).semanticChildCount, 51);
+    // Halaman pertama: 50 transaksi dalam 1 grup tanggal (`1 JAN 2026`) + tombol Muat lebih banyak.
+    expect(find.text('1 JAN 2026'), findsOneWidget);
+    expect(find.byType(TransactionTile), findsNWidgets(50));
     expect(find.byKey(ValueKey('tx-${ids.last}')), findsOneWidget);
 
     await tester.scrollUntilVisible(find.byKey(const Key('history-load-more')), 400, scrollable: historyScrollable);
@@ -196,7 +200,7 @@ void main() {
 
     // Setelah dimuat semua: 55 transaksi, tombol Muat lebih banyak hilang.
     expect(find.byKey(const Key('history-load-more')), findsNothing);
-    expect(tester.widget<ListView>(historyListFinder).semanticChildCount, 55);
+    expect(find.byType(TransactionTile), findsNWidgets(55));
 
     await tester.scrollUntilVisible(find.byKey(ValueKey('tx-${ids.first}')), 300, scrollable: historyScrollable);
     expect(find.byKey(ValueKey('tx-${ids.first}')), findsOneWidget);
@@ -204,6 +208,6 @@ void main() {
     // Mengganti filter mereset batas pagination kembali ke 50 transaksi.
     await tester.tap(find.byKey(const Key('filter-in')));
     await tester.pumpAndSettle();
-    expect(tester.widget<ListView>(historyListFinder).semanticChildCount, 51);
+    expect(find.byType(TransactionTile), findsNWidgets(50));
   });
 }

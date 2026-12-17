@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
+import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
@@ -13,6 +14,7 @@ import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
 import 'package:stokflow/presentation/profile/profile_screen.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
+import 'package:stokflow/presentation/shared/stokflow_logo.dart';
 import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
 /// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 08 & Profil).
@@ -111,5 +113,24 @@ class _Splash extends StatelessWidget {
   const _Splash();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: AppColors.white,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StokflowLogo(key: Key('splash-logo'), size: 84),
+            SizedBox(height: 12),
+            Text(
+              'StokFlow',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.ink, letterSpacing: -0.3),
+            ),
+            SizedBox(height: 20),
+            SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5)),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -202,7 +202,7 @@ void main() {
 
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('Kopi Tubruk 200g'), findsOneWidget);
-      expect(find.text('10 pcs'), findsOneWidget);
+      expect(find.text('10'), findsOneWidget);
       expect(find.byKey(const Key('sync-status-line')), findsOneWidget);
       expect(find.text('Offline. 1 data akan dikirim saat online.'), findsOneWidget);
 
@@ -225,14 +225,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TransactionDetailScreen), findsOneWidget);
-      expect(find.text('PENDING'), findsOneWidget);
+      expect(find.text('Menunggu'), findsOneWidget);
       await _waitSnackBarDismiss(tester);
       await tester.ensureVisible(find.byKey(const Key('detail-back')));
       await tester.tap(find.byKey(const Key('detail-back')));
       await tester.pumpAndSettle();
 
       expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('15 pcs'), findsOneWidget);
+      expect(find.text('15'), findsOneWidget);
 
       // 3. Catat STOCK_OUT (-3) lewat TransactionCartScreen saat offline -> stok SQLite jadi 12.
       await tester.tap(find.byKey(const Key('quick-stock-out')));
@@ -248,7 +248,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TransactionDetailScreen), findsOneWidget);
-      expect(find.text('PENDING'), findsOneWidget);
+      expect(find.text('Menunggu'), findsOneWidget);
       await _waitSnackBarDismiss(tester);
       await tester.ensureVisible(find.byKey(const Key('detail-back')));
       await tester.tap(find.byKey(const Key('detail-back')));
@@ -256,39 +256,39 @@ void main() {
 
       // Verifikasi stok akurat di HomeScreen dan indikator PENDING (1 produk + 2 transaksi).
       expect(find.byType(HomeScreen), findsOneWidget);
-      expect(find.text('12 pcs'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
       expect(find.byKey(const Key('sync-status-line')), findsOneWidget);
       expect(find.text('Offline. 3 data akan dikirim saat online.'), findsOneWidget);
       expect(h.server.products, isEmpty);
       expect(h.server.transactions, isEmpty);
 
-      // Di Riwayat, kedua transaksi tampil dengan chip PENDING.
+      // Di Riwayat, kedua transaksi tampil dengan status Menunggu.
       await tester.tap(find.byKey(const Key('nav-history')));
       await tester.pumpAndSettle();
       expect(find.byType(HistoryScreen), findsOneWidget);
-      expect(find.text('PENDING'), findsNWidgets(2));
-      expect(find.text('SYNCED'), findsNothing);
+      expect(find.text('Menunggu'), findsNWidgets(2));
+      expect(find.text('Tersinkron'), findsNothing);
 
-      // 4. Server kembali online -> ketuk quick-sync di Beranda -> UI reaktif berubah ke SYNCED.
+      // 4. Server kembali online -> ketuk home-sync-badge di Beranda -> UI reaktif berubah ke Tersinkron.
       await tester.tap(find.byKey(const Key('nav-home')));
       await tester.pumpAndSettle();
       h.server.offline = false;
 
-      await tester.tap(find.byKey(const Key('quick-sync')));
+      await tester.tap(find.byKey(const Key('home-sync-badge')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('sync-status-line')), findsNothing);
       expect(find.text('Synced'), findsOneWidget);
-      expect(find.text('12 pcs'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
       expect(h.server.stockOf(created.id), 12);
       expect(h.server.transactions.length, 2);
 
-      // Riwayat juga reaktif menampilkan SYNCED tanpa sync-status-line.
+      // Riwayat juga reaktif menampilkan Tersinkron tanpa sync-status-line.
       await tester.tap(find.byKey(const Key('nav-history')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sync-status-line')), findsNothing);
-      expect(find.text('PENDING'), findsNothing);
-      expect(find.text('SYNCED'), findsNWidgets(2));
+      expect(find.text('Menunggu'), findsNothing);
+      expect(find.text('Tersinkron'), findsNWidgets(2));
     } finally {
       await h.dispose(tester);
     }
@@ -323,14 +323,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TransactionDetailScreen), findsOneWidget);
-      expect(find.text('PENDING'), findsOneWidget);
+      expect(find.text('Menunggu'), findsOneWidget);
       await _waitSnackBarDismiss(tester);
 
       await tester.ensureVisible(find.byKey(const Key('detail-back')));
       await tester.tap(find.byKey(const Key('detail-back')));
       await tester.pumpAndSettle();
 
-      // 3. Buka Riwayat lalu jalankan Sync Now -> server menolak transaksi (INSUFFICIENT_STOCK).
+      // 3. Buka Riwayat lalu jalankan Sinkronkan -> server menolak transaksi (INSUFFICIENT_STOCK).
       await tester.tap(find.byKey(const Key('nav-history')));
       await tester.pumpAndSettle();
       expect(find.byType(HistoryScreen), findsOneWidget);
@@ -340,43 +340,43 @@ void main() {
 
       expect(find.byKey(const Key('sync-status-line')), findsOneWidget);
       expect(find.text('1 gagal'), findsOneWidget);
-      expect(find.text('FAILED'), findsOneWidget);
+      expect(find.text('Gagal'), findsOneWidget);
 
       final failedTx = (await h.db.select(h.db.stockTransactions).get()).single;
       expect(failedTx.syncStatus, SyncStatus.failed);
       expect(failedTx.syncErrorCode, 'INSUFFICIENT_STOCK');
 
-      // 4. Buka Detail Transaksi -> tampil FAILED, pesan penolakan server, dan tombol Coba lagi.
+      // 4. Buka Detail Transaksi -> tampil Gagal, pesan penolakan server, dan tombol Coba lagi.
       await tester.tap(find.byKey(ValueKey('tx-${failedTx.id}')));
       await tester.pumpAndSettle();
       expect(find.byType(TransactionDetailScreen), findsOneWidget);
-      expect(find.text('FAILED'), findsOneWidget);
+      expect(find.text('Gagal'), findsOneWidget);
       expect(
         tester.widget<Text>(find.byKey(const Key('detail-sync-message'))).data,
         'Ditolak server: Stok di server tidak mencukupi.',
       );
       expect(find.byKey(const Key('detail-retry')), findsOneWidget);
 
-      // 5. Perbaiki stok server agar retry berhasil -> ketuk detail-retry -> berubah ke SYNCED.
+      // 5. Perbaiki stok server agar retry berhasil -> ketuk detail-retry -> berubah ke Tersinkron.
       h.server.setStock(product.id, 10);
       await tester.ensureVisible(find.byKey(const Key('detail-retry')));
       await tester.tap(find.byKey(const Key('detail-retry')));
       await tester.pumpAndSettle();
 
-      expect(find.text('FAILED'), findsNothing);
-      expect(find.text('SYNCED'), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const Key('detail-sync-message'))).data, 'Tersinkron ke Cloud Server');
+      expect(find.text('Gagal'), findsNothing);
+      expect(find.text('Tersinkron'), findsOneWidget);
+      expect(find.byKey(const Key('detail-sync-message')), findsNothing);
       expect(find.byKey(const Key('detail-retry')), findsNothing);
       expect(h.server.stockOf(product.id), 7);
 
-      // Kembali ke Riwayat: banner error hilang dan status transaksi SYNCED.
+      // Kembali ke Riwayat: banner error hilang dan status transaksi Tersinkron.
       await tester.ensureVisible(find.byKey(const Key('detail-back')));
       await tester.tap(find.byKey(const Key('detail-back')));
       await tester.pumpAndSettle();
       expect(find.byType(HistoryScreen), findsOneWidget);
       expect(find.byKey(const Key('sync-status-line')), findsNothing);
-      expect(find.text('FAILED'), findsNothing);
-      expect(find.text('SYNCED'), findsOneWidget);
+      expect(find.text('Gagal'), findsNothing);
+      expect(find.text('Tersinkron'), findsOneWidget);
     } finally {
       await h.dispose(tester);
     }

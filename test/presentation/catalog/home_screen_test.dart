@@ -104,18 +104,18 @@ void main() {
   testWidgets('menampilkan header toko, ringkasan produk & total unit, dan hanya produk aktif', (tester) async {
     await _pumpHome(tester);
 
-    expect(find.text('Toko Maju Jaya (TMJ01)'), findsOneWidget);
+    expect(find.text('Toko Maju Jaya'), findsOneWidget);
     // 5 produk aktif: kopi(32) + minyak(55) + beras(16) + gula(28) + mie(1) = 132 unit.
-    expect(find.text('5 Produk • 132 Total Unit'), findsOneWidget);
-    expect(find.text('Stok Barang Terkini'), findsOneWidget);
-    expect(find.text('Ketuk untuk detail'), findsOneWidget);
+    expect(find.text('TMJ01 · 5 Produk · 132 Unit'), findsOneWidget);
+    expect(find.text('Katalog Stok'), findsOneWidget);
     expect(find.text('2 Sync'), findsOneWidget);
+    expect(find.byKey(const Key('home-profile-avatar')), findsOneWidget);
+    expect(find.text('BS'), findsOneWidget);
 
     expect(find.byType(ProductTile), findsNWidgets(5));
     expect(find.text('Kopi Susu Gula Aren 250ml'), findsOneWidget);
-    expect(find.text('8992753123456'), findsOneWidget);
-    expect(find.text('32 pcs'), findsOneWidget);
-    expect(find.text('Rp 15.000'), findsOneWidget);
+    expect(find.text('8992753123456 · Rp 15.000'), findsOneWidget);
+    expect(find.text('32'), findsOneWidget);
     // Produk ARCHIVED (Teh Botol Lama) tidak boleh muncul di katalog.
     expect(find.text('Teh Botol Lama'), findsNothing);
   });
@@ -131,7 +131,7 @@ void main() {
     expect(find.text('Kopi Susu Gula Aren 250ml'), findsOneWidget);
     expect(find.byKey(const Key('home-search-clear')), findsOneWidget);
     // Ringkasan toko tetap menghitung seluruh produk aktif.
-    expect(find.text('5 Produk • 132 Total Unit'), findsOneWidget);
+    expect(find.text('TMJ01 · 5 Produk · 132 Unit'), findsOneWidget);
 
     // Cari berdasarkan barcode.
     await tester.enterText(find.byKey(const Key('home-search')), '8999999000028');
@@ -192,14 +192,14 @@ void main() {
     expect(h.lastLocation.value, AppRoutes.product(firstActive.id));
   });
 
-  testWidgets('badge sync dan tombol cepat Sync memicu sinkronisasi', (tester) async {
+  testWidgets('badge sync memicu sinkronisasi dan SyncStatusLine mencoba ulang data gagal', (tester) async {
     await _pumpHome(tester);
 
     expect(find.text('2 Sync'), findsOneWidget);
     expect(find.byKey(const Key('sync-status-line')), findsOneWidget);
 
-    // Tap quick-sync mengirim yang PENDING, FAILED tetap 1.
-    await tester.tap(find.byKey(const Key('quick-sync')));
+    // Tap home-sync-badge mengirim yang PENDING, FAILED tetap 1.
+    await tester.tap(find.byKey(const Key('home-sync-badge')));
     await tester.pumpAndSettle();
     expect(find.text('1 Sync'), findsOneWidget);
 
@@ -242,22 +242,24 @@ void main() {
     expect(idleRepo.syncCalls, 1);
   });
 
-  testWidgets('tombol logout memunculkan peringatan saat ada data belum tersinkron', (tester) async {
-    await _pumpHome(tester);
+  testWidgets('avatar pemilik di header membuka layar profil (logout dipindah ke Profil Bisnis)', (tester) async {
+    final h = await _pumpHome(tester);
 
-    await tester.tap(find.byKey(const Key('home-logout')));
+    expect(find.byKey(const Key('home-logout')), findsNothing);
+    final avatar = find.byKey(const Key('home-profile-avatar'));
+    expect(avatar, findsOneWidget);
+    expect(tester.getSize(avatar).height, greaterThanOrEqualTo(kMinTouchTarget));
+
+    await tester.tap(avatar);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('logout-warning')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('logout-cancel')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('logout-warning')), findsNothing);
+    expect(h.lastLocation.value, AppRoutes.profile);
   });
 
   testWidgets('katalog kosong menampilkan state kosong dengan tombol tambah produk', (tester) async {
     final h = await _pumpHome(tester, seeded: false);
 
-    expect(find.text('0 Produk • 0 Total Unit'), findsOneWidget);
+    expect(find.text('TMJ01 · 0 Produk · 0 Unit'), findsOneWidget);
     expect(find.text('Synced'), findsOneWidget);
     expect(find.byKey(const Key('catalog-empty')), findsOneWidget);
     expect(find.byType(ProductTile), findsNothing);
@@ -276,7 +278,7 @@ void main() {
     expect(find.byType(ProductTile), findsNWidgets(5));
     expect(find.text('Teh Botol Lama'), findsNothing);
     expect(find.byKey(Key('product-archived-badge-${archived.id}')), findsNothing);
-    expect(find.text('5 Produk • 132 Total Unit'), findsOneWidget);
+    expect(find.text('TMJ01 · 5 Produk · 132 Unit'), findsOneWidget);
 
     final toggle = find.byKey(const Key('home-toggle-archived'));
     expect(tester.getSize(toggle).height, greaterThanOrEqualTo(kMinTouchTarget));
@@ -289,7 +291,7 @@ void main() {
     expect(find.text('Teh Botol Lama'), findsOneWidget);
     expect(find.byKey(Key('product-archived-badge-${archived.id}')), findsOneWidget);
     expect(find.text('ARSIP'), findsOneWidget);
-    expect(find.text('5 Produk • 132 Total Unit'), findsOneWidget);
+    expect(find.text('TMJ01 · 5 Produk · 132 Unit'), findsOneWidget);
 
     // Mengetuk produk arsip tetap membuka layar detail produk (Layar 07).
     await tester.scrollUntilVisible(

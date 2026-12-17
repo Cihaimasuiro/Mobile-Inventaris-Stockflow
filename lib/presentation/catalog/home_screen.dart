@@ -9,9 +9,9 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
-import 'package:stokflow/presentation/auth/logout_flow.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/catalog/product_tile.dart';
+import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
 /// Layar 02: Beranda & Katalog + pencarian lokal instan (FR-09, FR-10, FR-11, FR-20).
@@ -60,6 +60,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final totalUnits = allProducts.fold<int>(0, (sum, p) => sum + p.currentStock);
 
     return Scaffold(
+      backgroundColor: AppColors.canvas,
       body: Column(
         children: [
           _HomeHeader(
@@ -74,39 +75,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onScanTap: () => context.push(AppRoutes.scan),
             onSyncTap: _triggerSync,
             onProfileTap: () => context.push(AppRoutes.profile),
-            onLogoutTap: () => confirmAndLogout(context, ref),
           ),
           _QuickActionsBar(
-            isSyncing: syncSummary?.isSyncing ?? false,
             onStockIn: () => context.push('${AppRoutes.newTransaction}?type=STOCK_IN'),
             onStockOut: () => context.push('${AppRoutes.newTransaction}?type=STOCK_OUT'),
             onAddProduct: () => context.push(AppRoutes.newProduct),
-            onSync: _triggerSync,
           ),
           const SyncStatusLine(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: Row(
               children: [
                 const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Stok Barang Terkini',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
-                      ),
-                      SizedBox(height: 1),
-                      Text(
-                        'Ketuk untuk detail',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
-                      ),
-                    ],
+                  child: Text(
+                    'Katalog Stok',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                      letterSpacing: -0.2,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -132,19 +122,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   }
                   return _EmptyCatalog(onAddProduct: () => context.push(AppRoutes.newProduct));
                 }
-                return ListView.separated(
+                return CustomScrollView(
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final product = items[index];
-                    return ProductTile(
-                      key: Key('product-${product.id}'),
-                      product: product,
-                      onTap: () => context.push(AppRoutes.product(product.id)),
-                    );
-                  },
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+                      sliver: DecoratedSliver(
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(kCardRadius),
+                          border: Border.all(color: AppColors.line),
+                        ),
+                        sliver: SliverList.separated(
+                          itemCount: items.length,
+                          separatorBuilder: (_, _) =>
+                              const Divider(height: 1, thickness: 1, indent: 14, endIndent: 14, color: AppColors.line),
+                          itemBuilder: (context, index) {
+                            final product = items[index];
+                            final isFirst = index == 0;
+                            final isLast = index == items.length - 1;
+                            final radius = BorderRadius.vertical(
+                              top: isFirst ? const Radius.circular(kCardRadius) : Radius.zero,
+                              bottom: isLast ? const Radius.circular(kCardRadius) : Radius.zero,
+                            );
+                            return ProductTile(
+                              key: Key('product-${product.id}'),
+                              product: product,
+                              grouped: true,
+                              borderRadius: radius,
+                              onTap: () => context.push(AppRoutes.product(product.id)),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -168,7 +180,6 @@ class _HomeHeader extends StatelessWidget {
     required this.onScanTap,
     required this.onSyncTap,
     required this.onProfileTap,
-    required this.onLogoutTap,
   });
 
   final AuthSession? session;
@@ -182,7 +193,6 @@ class _HomeHeader extends StatelessWidget {
   final VoidCallback onScanTap;
   final VoidCallback onSyncTap;
   final VoidCallback onProfileTap;
-  final VoidCallback onLogoutTap;
 
   @override
   Widget build(BuildContext context) {
@@ -190,14 +200,17 @@ class _HomeHeader extends StatelessWidget {
     final horizontalPad = screenWidth < 360 ? 12.0 : 16.0;
     final businessName = session?.businessName ?? 'Toko';
     final businessCode = session?.businessCode;
-    final storeLine = businessCode == null ? businessName : '$businessName ($businessCode)';
+    final metaSummary = [
+      if (businessCode != null && businessCode.isNotEmpty) businessCode,
+      '$productCount Produk',
+      '$totalUnits Unit',
+    ].join(' · ');
+
     final pendingTotal = (syncSummary?.pendingCount ?? 0) + (syncSummary?.failedCount ?? 0);
     final isSyncing = syncSummary?.isSyncing ?? false;
     final isOffline = syncSummary?.isOffline ?? false;
     final hasFailed = (syncSummary?.failedCount ?? 0) > 0;
 
-    final badgeBg = !isSyncing && isOffline ? AppColors.pendingTint : AppColors.primaryDark;
-    final badgeFg = !isSyncing && isOffline ? AppColors.pendingText : AppColors.white;
     final badgeText = isSyncing
         ? (pendingTotal > 0 ? '$pendingTotal Sync' : 'Sync')
         : isOffline
@@ -212,6 +225,8 @@ class _HomeHeader extends StatelessWidget {
         ? AppColors.pending
         : AppColors.primaryLine;
 
+    final ownerName = session?.userName ?? businessName;
+
     return Container(
       color: AppColors.primary,
       padding: EdgeInsets.fromLTRB(horizontalPad, MediaQuery.paddingOf(context).top + 12, horizontalPad, 12),
@@ -221,55 +236,55 @@ class _HomeHeader extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: kMinTouchTarget,
-                  child: TextField(
-                    key: const Key('home-search'),
-                    controller: searchController,
-                    onChanged: onQueryChanged,
-                    textInputAction: TextInputAction.search,
-                    style: const TextStyle(fontSize: 13, color: AppColors.ink),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: AppColors.white,
-                      isDense: true,
-                      hintText: 'Cari barang di $businessName...',
-                      hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                      prefixIcon: const Padding(
-                        padding: EdgeInsets.only(left: 10, right: 4),
-                        child: Icon(Icons.search, color: AppColors.muted, size: 18),
-                      ),
-                      prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: kMinTouchTarget),
-                      suffixIcon: query.isNotEmpty
-                          ? IconButton(
-                              key: const Key('home-search-clear'),
-                              tooltip: 'Hapus pencarian',
-                              onPressed: onClearSearch,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                              icon: const Icon(Icons.close, color: AppColors.muted, size: 18),
-                            )
-                          : IconButton(
-                              key: const Key('home-search-scan'),
-                              tooltip: 'Scan barcode',
-                              onPressed: onScanTap,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                              icon: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 20),
+                child: Semantics(
+                  button: true,
+                  hint: 'Buka profil bisnis',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      key: const Key('home-profile'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: onProfileTap,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    businessName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: AppColors.white,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                const Icon(Icons.chevron_right, size: 19, color: AppColors.primaryTint),
+                              ],
                             ),
-                      suffixIconConstraints: const BoxConstraints(
-                        minWidth: kMinTouchTarget,
-                        minHeight: kMinTouchTarget,
-                      ),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide.none,
+                            const SizedBox(height: 2),
+                            Text(
+                              metaSummary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppColors.primaryTint,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -280,97 +295,45 @@ class _HomeHeader extends StatelessWidget {
                 button: true,
                 label: 'Status sinkronisasi: $badgeText',
                 child: Material(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(22),
+                  type: MaterialType.transparency,
                   child: InkWell(
                     key: const Key('home-sync-badge'),
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(999),
                     onTap: isSyncing ? null : onSyncTap,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (isSyncing)
-                              const SizedBox(
-                                width: 12,
-                                height: 12,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                              )
-                            else if (isOffline)
-                              const Icon(Icons.cloud_off_outlined, size: 14, color: AppColors.pendingText)
-                            else
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-                              ),
-                            const SizedBox(width: 5),
-                            Text(
-                              badgeText,
-                              style: TextStyle(color: badgeFg, fontSize: 12, fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  hint: 'Buka profil toko',
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      key: const Key('home-profile'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: onProfileTap,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: kMinTouchTarget),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: !isSyncing && isOffline ? AppColors.pendingTint : AppColors.primaryDark,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      storeLine,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: AppColors.primaryTint,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Icon(Icons.chevron_right, size: 16, color: AppColors.white.withValues(alpha: 0.7)),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
+                              if (isSyncing)
+                                const SizedBox(
+                                  width: 11,
+                                  height: 11,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                                )
+                              else if (isOffline)
+                                const Icon(Icons.cloud_off_outlined, size: 13, color: AppColors.pendingText)
+                              else
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                                ),
+                              const SizedBox(width: 6),
                               Text(
-                                '$productCount Produk • $totalUnits Total Unit',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                                badgeText,
+                                style: TextStyle(
+                                  color: !isSyncing && isOffline ? AppColors.pendingText : AppColors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
                               ),
                             ],
@@ -381,14 +344,87 @@ class _HomeHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              IconButton(
-                key: const Key('home-logout'),
-                tooltip: 'Keluar',
-                onPressed: onLogoutTap,
-                constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                icon: const Icon(Icons.logout, color: AppColors.white, size: 20),
+              const SizedBox(width: 4),
+              Semantics(
+                button: true,
+                label: 'Profil pemilik',
+                child: InkWell(
+                  key: const Key('home-profile-avatar'),
+                  customBorder: const CircleBorder(),
+                  onTap: onProfileTap,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(color: AppColors.white, shape: BoxShape.circle),
+                        child: Text(
+                          shortInitials(ownerName),
+                          style: const TextStyle(
+                            color: AppColors.primaryText,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: kMinTouchTarget,
+            child: TextField(
+              key: const Key('home-search'),
+              controller: searchController,
+              onChanged: onQueryChanged,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(fontSize: 14, color: AppColors.ink),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: AppColors.white,
+                isDense: true,
+                hintText: 'Cari produk atau barcode...',
+                hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                prefixIcon: const Padding(
+                  padding: EdgeInsets.only(left: 14, right: 6),
+                  child: Icon(Icons.search, color: AppColors.muted, size: 19),
+                ),
+                prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: kMinTouchTarget),
+                suffixIcon: query.isNotEmpty
+                    ? IconButton(
+                        key: const Key('home-search-clear'),
+                        tooltip: 'Hapus pencarian',
+                        onPressed: onClearSearch,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                        icon: const Icon(Icons.close, color: AppColors.muted, size: 18),
+                      )
+                    : IconButton(
+                        key: const Key('home-search-scan'),
+                        tooltip: 'Scan barcode',
+                        onPressed: onScanTap,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                        icon: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 20),
+                      ),
+                suffixIconConstraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -404,9 +440,9 @@ class _ArchivedToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = selected ? AppColors.inkSoft : AppColors.white;
+    final bg = selected ? AppColors.primary : AppColors.white;
     final fg = selected ? AppColors.white : AppColors.inkSoft;
-    final border = selected ? AppColors.inkSoft : AppColors.lineStrong;
+    final border = selected ? AppColors.primary : AppColors.lineStrong;
 
     return Semantics(
       button: true,
@@ -422,22 +458,15 @@ class _ArchivedToggle extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
             child: Center(
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(color: border),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(selected ? Icons.inventory_2 : Icons.inventory_2_outlined, size: 14, color: fg),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Arsip',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
-                    ),
-                  ],
+                child: Text(
+                  'Arsip',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
                 ),
               ),
             ),
@@ -449,19 +478,11 @@ class _ArchivedToggle extends StatelessWidget {
 }
 
 class _QuickActionsBar extends StatelessWidget {
-  const _QuickActionsBar({
-    required this.isSyncing,
-    required this.onStockIn,
-    required this.onStockOut,
-    required this.onAddProduct,
-    required this.onSync,
-  });
+  const _QuickActionsBar({required this.onStockIn, required this.onStockOut, required this.onAddProduct});
 
-  final bool isSyncing;
   final VoidCallback onStockIn;
   final VoidCallback onStockOut;
   final VoidCallback onAddProduct;
-  final VoidCallback onSync;
 
   @override
   Widget build(BuildContext context) {
@@ -475,52 +496,45 @@ class _QuickActionsBar extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: Material(
-          color: AppColors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: AppColors.line),
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppColors.line),
+            boxShadow: [
+              BoxShadow(color: AppColors.ink.withValues(alpha: 0.05), blurRadius: 12, offset: const Offset(0, 4)),
+            ],
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             child: Row(
               children: [
                 Expanded(
-                  child: _QuickActionButton(
+                  child: _QuickActionItem(
                     key: const Key('quick-stock-in'),
                     icon: Icons.arrow_downward,
-                    color: AppColors.primary,
+                    circleColor: AppColors.primary,
                     label: 'Masuk',
                     onTap: onStockIn,
                   ),
                 ),
                 Expanded(
-                  child: _QuickActionButton(
+                  child: _QuickActionItem(
                     key: const Key('quick-stock-out'),
                     icon: Icons.arrow_upward,
-                    color: AppColors.out,
+                    circleColor: AppColors.out,
                     label: 'Keluar',
                     onTap: onStockOut,
                   ),
                 ),
                 Expanded(
-                  child: _QuickActionButton(
+                  child: _QuickActionItem(
                     key: const Key('quick-add-product'),
                     icon: Icons.add,
-                    color: AppColors.primaryText,
-                    label: 'Produk+',
+                    circleColor: AppColors.primaryDark,
+                    label: 'Produk',
                     onTap: onAddProduct,
-                  ),
-                ),
-                Expanded(
-                  child: _QuickActionButton(
-                    key: const Key('quick-sync'),
-                    icon: Icons.sync,
-                    color: AppColors.inkSoft,
-                    label: 'Sync',
-                    loading: isSyncing,
-                    onTap: isSyncing ? null : onSync,
                   ),
                 ),
               ],
@@ -532,58 +546,54 @@ class _QuickActionsBar extends StatelessWidget {
   }
 }
 
-class _QuickActionButton extends StatelessWidget {
-  const _QuickActionButton({
+class _QuickActionItem extends StatelessWidget {
+  const _QuickActionItem({
     required this.icon,
-    required this.color,
+    required this.circleColor,
     required this.label,
     required this.onTap,
-    this.loading = false,
     super.key,
   });
 
   final IconData icon;
-  final Color color;
+  final Color circleColor;
   final String label;
-  final VoidCallback? onTap;
-  final bool loading;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
       label: label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(kRadius),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                  child: loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                        )
-                      : Icon(icon, color: AppColors.white, size: 20),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.inkSoft),
-                ),
-              ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(kRadius),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 66, minWidth: kMinTouchTarget),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: circleColor, shape: BoxShape.circle),
+                    child: Icon(icon, color: AppColors.white, size: 20),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

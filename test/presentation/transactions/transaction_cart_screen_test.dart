@@ -170,7 +170,7 @@ void main() {
 
       final preview = find.byKey(const Key('tx-number-preview'));
       expect(preview, findsOneWidget);
-      expect(find.descendant(of: preview, matching: find.text('#TMJ01-2026-000006')), findsOneWidget);
+      expect(tester.widget<Text>(preview).data, '#TMJ01-2026-000006');
     });
   });
 
@@ -202,7 +202,13 @@ void main() {
       await tester.tap(find.byKey(Key('cart-inc-${kopi.id}')));
       await tester.tap(find.byKey(Key('cart-inc-${kopi.id}')));
       await tester.pumpAndSettle();
-      expect(find.text('Stok akhir: ${initialKopiStock + 3} ${kopi.unit}'), findsOneWidget);
+      expect(
+        find.text(
+          'Stok $initialKopiStock ${kopi.unit} → Akhir ${initialKopiStock + 3} ${kopi.unit}',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
 
       // Tambah produk kedua: Gula Pasir.
       await tester.tap(find.byKey(const Key('tx-add-item')));
@@ -216,11 +222,17 @@ void main() {
       await tester.enterText(find.byKey(const Key('qty-dialog-input')), '10');
       await tester.tap(find.byKey(const Key('qty-dialog-save')));
       await tester.pumpAndSettle();
-      expect(find.text('Stok akhir: ${initialGulaStock + 10} ${gula.unit}'), findsOneWidget);
+      expect(
+        find.text(
+          'Stok $initialGulaStock ${gula.unit} → Akhir ${initialGulaStock + 10} ${gula.unit}',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
 
       // Isi catatan dan simpan.
       await tester.enterText(find.byKey(const Key('tx-notes')), 'Restock supplier pagi');
-      expect(find.text('Simpan Barang Masuk (2 Item)'), findsOneWidget);
+      expect(find.text('Simpan Barang Masuk · 2 Item'), findsOneWidget);
       await tester.tap(find.byKey(const Key('tx-submit')));
       await tester.pumpAndSettle();
 
@@ -255,18 +267,17 @@ void main() {
     await tester.tap(find.byKey(Key('picker-product-${kopi.id}')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Stok awal: $initialStock pcs'), findsOneWidget);
-    expect(find.text('Sisa stok: ${initialStock - 1} pcs'), findsOneWidget);
+    expect(find.text('Stok $initialStock pcs → Sisa ${initialStock - 1} pcs', findRichText: true), findsOneWidget);
 
     // Tambah menjadi 3 lalu kurangi menjadi 2.
     await tester.tap(find.byKey(Key('cart-inc-${kopi.id}')));
     await tester.tap(find.byKey(Key('cart-inc-${kopi.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('Sisa stok: ${initialStock - 3} pcs'), findsOneWidget);
+    expect(find.text('Stok $initialStock pcs → Sisa ${initialStock - 3} pcs', findRichText: true), findsOneWidget);
 
     await tester.tap(find.byKey(Key('cart-dec-${kopi.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('Sisa stok: ${initialStock - 2} pcs'), findsOneWidget);
+    expect(find.text('Stok $initialStock pcs → Sisa ${initialStock - 2} pcs', findRichText: true), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('tx-notes')), 'Penjualan harian');
     await tester.tap(find.byKey(const Key('tx-submit')));
@@ -292,7 +303,7 @@ void main() {
       await tester.tap(find.byKey(Key('picker-product-${mie.id}')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Sisa stok: 0 dus'), findsOneWidget);
+      expect(find.text('Stok 1 dus → Sisa 0 dus', findRichText: true), findsOneWidget);
 
       // Coba tekan tombol + melampaui stok.
       await tester.tap(find.byKey(Key('cart-inc-${mie.id}')));
@@ -357,7 +368,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
-      expect(find.text('Stok akhir: 1 pcs'), findsOneWidget);
+      expect(find.text('Stok 0 pcs → Akhir 1 pcs', findRichText: true), findsOneWidget);
     });
 
     testWidgets('beralih dari STOCK_IN dengan qty > stok ke STOCK_OUT menampilkan error merah dan blokir simpan', (
@@ -573,7 +584,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
-      expect(find.text('Stok akhir: 1 pcs'), findsOneWidget);
+      expect(find.text('Stok 0 pcs → Akhir 1 pcs', findRichText: true), findsOneWidget);
     });
 
     testWidgets('keranjang kosong ditolak; catatan dibatasi 500 karakter; input qty dibatasi 9 digit', (tester) async {

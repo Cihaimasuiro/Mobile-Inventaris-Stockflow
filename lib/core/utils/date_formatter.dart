@@ -12,6 +12,20 @@ String formatFullDateTime(DateTime moment) {
   return '${l.day} ${_months[l.month - 1]} ${l.year}, ${_clock(l)}';
 }
 
+/// Waktu jam lokal `09:43` (dipakai pada baris riwayat yang sudah dikelompokkan per tanggal).
+String formatClockTime(DateTime moment) => _clock(moment.toLocal());
+
+/// Label grup tanggal untuk Riwayat: `HARI INI`, `KEMARIN`, atau `18 NOV 2026`.
+String formatDateGroupHeader(DateTime moment, {DateTime? now}) {
+  final l = moment.toLocal();
+  final today = (now ?? clock.now()).toLocal();
+  final day = DateTime(l.year, l.month, l.day);
+  final diff = DateTime(today.year, today.month, today.day).difference(day).inDays;
+  if (diff == 0) return 'HARI INI';
+  if (diff == 1) return 'KEMARIN';
+  return '${l.day} ${_months[l.month - 1].toUpperCase()} ${l.year}';
+}
+
 /// Waktu untuk daftar riwayat: `09:43` (hari ini), `Kemarin, 16:20`, atau `18 Nov 2026, 09:43`.
 String formatTransactionTime(DateTime moment, {DateTime? now}) {
   final l = moment.toLocal();

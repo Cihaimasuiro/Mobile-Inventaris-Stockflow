@@ -26,4 +26,11 @@ void main() {
     final lateNight = DateTime(2026, 11, 19, 0, 10);
     expect(formatTransactionTime(utc(2026, 11, 18, 23, 50), now: lateNight), 'Kemarin, 23:50');
   });
+
+  test('formatClockTime dan formatDateGroupHeader mengelompokkan HARI INI, KEMARIN, dan tanggal', () {
+    expect(formatClockTime(utc(2026, 11, 19, 8, 5)), '08:05');
+    expect(formatDateGroupHeader(utc(2026, 11, 19, 8, 5), now: now), 'HARI INI');
+    expect(formatDateGroupHeader(utc(2026, 11, 18, 16, 20), now: now), 'KEMARIN');
+    expect(formatDateGroupHeader(utc(2026, 11, 16, 9, 0), now: now), '16 NOV 2026');
+  });
 }

@@ -191,9 +191,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
-    expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
+    expect(find.text('Ditemukan · 8992753123456'), findsOneWidget);
     expect(find.text(kopi.name), findsOneWidget);
-    expect(find.text('Stok di rak: ${kopi.currentStock} ${kopi.unit} • Rp 15.000'), findsOneWidget);
+    expect(find.text('Stok di rak: ${kopi.currentStock} ${kopi.unit} · Rp 15.000'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('scanner-add-to-cart')));
     await tester.pumpAndSettle();
@@ -223,7 +223,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('scanner-not-found-card')), findsOneWidget);
-    expect(find.text('TIDAK DITEMUKAN • 8990001112223'), findsOneWidget);
+    expect(find.text('Tidak ditemukan · 8990001112223'), findsOneWidget);
     expect(find.text('Produk belum terdaftar'), findsOneWidget);
     expect(find.text('Barcode tidak ditemukan di katalog aktif.'), findsOneWidget);
 
@@ -239,13 +239,13 @@ void main() {
 
     h.emitCode('8992753123456');
     await tester.pumpAndSettle();
-    expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
+    expect(find.text('Ditemukan · 8992753123456'), findsOneWidget);
 
     // Deteksi cepat berulang saat kartu tampil harus diabaikan.
     h.emitCode('8999999000011');
     await tester.pumpAndSettle();
-    expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
-    expect(find.text('KETEMU • 8999999000011'), findsNothing);
+    expect(find.text('Ditemukan · 8992753123456'), findsOneWidget);
+    expect(find.text('Ditemukan · 8999999000011'), findsNothing);
 
     await tester.tap(find.byKey(const Key('scanner-rescan')));
     await tester.pumpAndSettle();
@@ -253,7 +253,7 @@ void main() {
 
     h.emitCode('8999999000011');
     await tester.pumpAndSettle();
-    expect(find.text('KETEMU • 8999999000011'), findsOneWidget);
+    expect(find.text('Ditemukan · 8999999000011'), findsOneWidget);
     expect(find.text('Minyak Goreng 1L'), findsOneWidget);
   });
 
@@ -299,7 +299,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
-    expect(find.text('KETEMU • 8999999000028'), findsOneWidget);
+    expect(find.text('Ditemukan · 8999999000028'), findsOneWidget);
     expect(find.text('Beras Pandan Wangi 5kg'), findsOneWidget);
   });
 
@@ -329,7 +329,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('scanner-found-card')), findsOneWidget);
-    expect(find.text('KETEMU • 8992753123456'), findsOneWidget);
+    expect(find.text('Ditemukan · 8992753123456'), findsOneWidget);
   });
 
   testWidgets('error dari findByBarcode menampilkan SnackBar tanpa crash', (tester) async {
