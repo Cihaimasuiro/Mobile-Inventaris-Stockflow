@@ -4,7 +4,15 @@ import '../entities/stock_transaction.dart';
 
 abstract interface class TransactionRepository {
   /// Terbaru dulu (transactionAt DESC, lalu createdAt DESC). Item sudah termuat.
-  Stream<List<StockTransaction>> watchTransactions({TransactionType? type, int limit = 100});
+  /// [query] mencocokkan nomor transaksi, catatan, atau nama/barcode produk (case-insensitive).
+  /// [startDate] dan [endDate] inklusif berdasarkan hari kalender lokal.
+  Stream<List<StockTransaction>> watchTransactions({
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  });
 
   Stream<StockTransaction?> watchTransaction(String id);
 

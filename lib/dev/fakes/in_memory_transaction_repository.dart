@@ -19,8 +19,13 @@ class InMemoryTransactionRepository implements TransactionRepository {
   final AuthSession Function() _session;
 
   @override
-  Stream<List<StockTransaction>> watchTransactions({TransactionType? type, int limit = 100}) =>
-      _backend.watch(() => _list(type, limit));
+  Stream<List<StockTransaction>> watchTransactions({
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  }) => _backend.watch(() => _list(type, query, startDate, endDate, limit));
 
   @override
   Stream<StockTransaction?> watchTransaction(String id) => _backend.watch(() {
@@ -115,14 +120,35 @@ class InMemoryTransactionRepository implements TransactionRepository {
     return transaction;
   }
 
-  List<StockTransaction> _list(TransactionType? type, int limit) {
+  List<StockTransaction> _list(TransactionType? type, String query, DateTime? startDate, DateTime? endDate, int limit) {
     final businessId = _session().businessId;
+    final q = query.trim().toLowerCase();
+    final startUtc = startDate == null
+        ? null
+        : DateTime(startDate.toLocal().year, startDate.toLocal().month, startDate.toLocal().day).toUtc();
+    final endExclusiveUtc = endDate == null
+        ? null
+        : DateTime(endDate.toLocal().year, endDate.toLocal().month, endDate.toLocal().day + 1).toUtc();
+
+    bool matches(StockTransaction tx) {
+      if (tx.businessId != businessId) return false;
+      if (type != null && tx.type != type) return false;
+      if (startUtc != null && tx.transactionAt.isBefore(startUtc)) return false;
+      if (endExclusiveUtc != null && !tx.transactionAt.isBefore(endExclusiveUtc)) return false;
+      if (q.isEmpty) return true;
+      if (tx.number.toLowerCase().contains(q)) return true;
+      if (tx.notes?.toLowerCase().contains(q) ?? false) return true;
+      return tx.items.any((item) {
+        if (item.productName.toLowerCase().contains(q)) return true;
+        final barcode = _backend.findProduct(businessId, item.productId)?.skuBarcode;
+        return barcode?.toLowerCase().contains(q) ?? false;
+      });
+    }
+
     final indexed =
         <(int, StockTransaction)>[
           for (var i = 0; i < _backend.transactions.length; i++)
-            if (_backend.transactions[i].businessId == businessId &&
-                (type == null || _backend.transactions[i].type == type))
-              (i, _backend.transactions[i]),
+            if (matches(_backend.transactions[i])) (i, _backend.transactions[i]),
         ]..sort((a, b) {
           final byAt = b.$2.transactionAt.compareTo(a.$2.transactionAt);
           if (byAt != 0) return byAt;

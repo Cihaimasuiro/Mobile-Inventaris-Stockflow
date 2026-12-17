@@ -51,6 +51,9 @@ class _FailingBarcodeProductRepository implements ProductRepository {
 
   @override
   Future<void> archive(String id) => _inner.archive(id);
+
+  @override
+  Future<Product> unarchive(String id) => _inner.unarchive(id);
 }
 
 Future<_ScannerHarness> _pumpScanner(

@@ -506,6 +506,66 @@ void runRepositoryContract(String name, HarnessFactory create) {
         expect((await trx.watchTransactions(limit: 2).first).length, 2);
       });
 
+      test('unarchive mengaktifkan produk ARCHIVED ke ACTIVE (PENDING) dan menolak konflik barcode aktif', () async {
+        final id = await newProduct(barcode: '777', name: 'Gula Pasir');
+        await products.archive(id);
+        await h.markAllSynced(sessionA);
+
+        final restored = await products.unarchive(id);
+        expect(restored.status, ProductStatus.active);
+        expect(restored.syncStatus, SyncStatus.pending);
+        expect((await products.watchProducts().first).any((p) => p.id == id), isTrue);
+
+        // Jika barcode dipakai produk aktif lain saat diarsipkan, unarchive ditolak.
+        await products.archive(id);
+        await newProduct(barcode: '777', name: 'Gula Baru');
+        await expectLater(products.unarchive(id), throwsA(isA<DuplicateBarcodeException>()));
+      });
+
+      test('watchTransactions mendukung pencarian lokal (nomor/produk/catatan) dan filter rentang tanggal', () async {
+        final kopiId = await newProduct(stock: 20, barcode: '899111', name: 'Kopi Tubruk');
+        final tehId = await newProduct(stock: 20, barcode: '899222', name: 'Teh Melati');
+
+        final day1 = DateTime(2026, 11, 10, 9).toUtc();
+        final day2 = DateTime(2026, 11, 15, 14).toUtc();
+
+        final tx1 = await _at(
+          day1,
+          () => trx.createTransaction(
+            NewTransaction(
+              type: TransactionType.stockIn,
+              notes: 'Restock pagi',
+              transactionAt: day1,
+              items: [NewTransactionItem(productId: kopiId, quantity: 5)],
+            ),
+          ),
+        );
+        final tx2 = await _at(
+          day2,
+          () => trx.createTransaction(
+            NewTransaction(
+              type: TransactionType.stockOut,
+              notes: 'Order warung',
+              transactionAt: day2,
+              items: [NewTransactionItem(productId: tehId, quantity: 3)],
+            ),
+          ),
+        );
+
+        expect((await trx.watchTransactions(query: 'kopi').first).map((t) => t.id), [tx1.id]);
+        expect((await trx.watchTransactions(query: '899222').first).map((t) => t.id), [tx2.id]);
+        expect((await trx.watchTransactions(query: 'order warung').first).map((t) => t.id), [tx2.id]);
+        expect((await trx.watchTransactions(query: tx1.number.toLowerCase()).first).map((t) => t.id), [tx1.id]);
+
+        expect(
+          (await trx.watchTransactions(startDate: DateTime(2026, 11, 10), endDate: DateTime(2026, 11, 12)).first).map(
+            (t) => t.id,
+          ),
+          [tx1.id],
+        );
+        expect((await trx.watchTransactions(startDate: DateTime(2026, 11, 15)).first).map((t) => t.id), [tx2.id]);
+      });
+
       test('data bisnis A tidak terlihat dari bisnis B', () async {
         final id = await newProduct(stock: 5, barcode: '999');
         await trx.createTransaction(

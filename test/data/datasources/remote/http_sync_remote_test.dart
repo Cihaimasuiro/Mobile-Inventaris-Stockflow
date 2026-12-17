@@ -250,6 +250,49 @@ void main() {
     expect(page.transactions.first.items.first.unitCostSnapshot, 5000);
   });
 
+  test('pull mem-parse cursor pagination snake_case BE terbaru dan mengirim limit 200', () async {
+    final adapter = _RoutingAdapter((options, body) {
+      expect(options.path, '/sync/pull');
+      expect(options.queryParameters['limit'], 200);
+      expect(options.queryParameters['cursor'], 'page-1-cur');
+      return (
+        status: 200,
+        body: jsonEncode({
+          'success': true,
+          'data': {
+            'server_time': '2026-12-17T11:46:07.133Z',
+            'products': [
+              {
+                'id': 'p2',
+                'business_id': 'b1',
+                'sku_barcode': '8990002',
+                'name': 'Teh Botol',
+                'unit': 'pcs',
+                'cost_price': 3500,
+                'selling_price': 5000,
+                'current_stock': 20,
+                'status': 'ACTIVE',
+                'created_at': '2026-12-17T10:00:00.000Z',
+                'updated_at': '2026-12-17T11:00:00.000Z',
+              },
+            ],
+            'transactions': <Object>[],
+            'cursor': 'page-2-cur',
+            'has_more': true,
+          },
+        }),
+      );
+    });
+
+    final remote = HttpSyncRemote(_makeDio(adapter));
+    final page = await remote.pull(cursor: 'page-1-cur');
+
+    expect(page.hasMore, isTrue);
+    expect(page.nextCursor, 'page-2-cur');
+    expect(page.products.single.costPrice, 3500);
+    expect(page.products.single.currentStock, 20);
+  });
+
   test('pull melempar UnauthorizedException saat backend mengembalikan 401', () async {
     final adapter = _RoutingAdapter((_, _) => (status: 401, body: '{"success":false,"message":"Token kedaluwarsa"}'));
     final remote = HttpSyncRemote(_makeDio(adapter));

@@ -61,17 +61,51 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> with _$TransactionDao
   Future<void> insertItem(StockTransactionItemsCompanion row) => into(stockTransactionItems).insert(row);
 
   /// Terbaru dulu: transactionAt DESC, createdAt DESC, urutan sisip DESC.
-  Future<List<TransactionView>> list(String businessId, {TransactionType? type, int limit = 100}) async {
+  Future<List<TransactionView>> list(
+    String businessId, {
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  }) async {
     final q = select(stockTransactions)..where((t) => t.businessId.equals(businessId));
     if (type != null) q.where((t) => t.type.equalsValue(type));
-    q
-      ..orderBy([
-        (t) => OrderingTerm.desc(t.transactionAt),
-        (t) => OrderingTerm.desc(t.createdAt),
-        (t) => OrderingTerm.desc(const CustomExpression<int>('stock_transactions.rowid')),
-      ])
-      ..limit(limit);
-    return _withItems(businessId, await q.get());
+    if (startDate != null) {
+      final local = startDate.toLocal();
+      final startUtc = DateTime(local.year, local.month, local.day).toUtc();
+      q.where((t) => t.transactionAt.isBiggerOrEqualValue(startUtc));
+    }
+    if (endDate != null) {
+      final local = endDate.toLocal();
+      final endExclusiveUtc = DateTime(local.year, local.month, local.day + 1).toUtc();
+      q.where((t) => t.transactionAt.isSmallerThanValue(endExclusiveUtc));
+    }
+    q.orderBy([
+      (t) => OrderingTerm.desc(t.transactionAt),
+      (t) => OrderingTerm.desc(t.createdAt),
+      (t) => OrderingTerm.desc(const CustomExpression<int>('stock_transactions.rowid')),
+    ]);
+
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      q.limit(limit);
+      return _withItems(businessId, await q.get());
+    }
+
+    final views = await _withItems(businessId, await q.get());
+    return views
+        .where((view) {
+          if (view.header.transactionNumber.toLowerCase().contains(normalized)) return true;
+          if (view.header.notes?.toLowerCase().contains(normalized) ?? false) return true;
+          return view.items.any(
+            (i) =>
+                i.product.name.toLowerCase().contains(normalized) ||
+                (i.product.skuBarcode?.toLowerCase().contains(normalized) ?? false),
+          );
+        })
+        .take(limit)
+        .toList();
   }
 
   Future<TransactionView?> getView(String businessId, String id) async {
@@ -82,8 +116,16 @@ class TransactionDao extends DatabaseAccessor<AppDatabase> with _$TransactionDao
     return (await _withItems(businessId, [header])).single;
   }
 
-  Stream<List<TransactionView>> watchList(String businessId, {TransactionType? type, int limit = 100}) =>
-      _watchLoaded(() => list(businessId, type: type, limit: limit));
+  Stream<List<TransactionView>> watchList(
+    String businessId, {
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  }) => _watchLoaded(
+    () => list(businessId, type: type, query: query, startDate: startDate, endDate: endDate, limit: limit),
+  );
 
   Stream<TransactionView?> watchView(String businessId, String id) => _watchLoaded(() => getView(businessId, id));
 

@@ -108,6 +108,24 @@ class InMemoryProductRepository implements ProductRepository {
     _backend.notify();
   }
 
+  @override
+  Future<Product> unarchive(String id) async {
+    _requireActiveBusiness();
+    final existing =
+        _backend.findProduct(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
+    if (existing.isActive) return existing;
+    _ensureBarcodeFree(existing.skuBarcode, exceptId: id);
+    final restored = existing.copyWith(
+      status: ProductStatus.active,
+      syncStatus: SyncStatus.pending,
+      syncErrorCode: null,
+      updatedAt: clock.now().toUtc(),
+    );
+    _backend.replaceProduct(restored);
+    _backend.notify();
+    return restored;
+  }
+
   void _requireActiveBusiness() {
     if (_backend.statusOf(_businessId) != BusinessStatus.active) throw const BusinessInactiveException();
   }

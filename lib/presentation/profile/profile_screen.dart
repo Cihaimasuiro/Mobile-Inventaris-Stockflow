@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
@@ -15,25 +17,119 @@ import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
 /// Layar Profil Bisnis & Pengaturan Akun (PRD Sec 10.2 & 15, FR-02, FR-03, FR-19, FR-20).
-/// Menampilkan identitas toko & pemilik, status sinkronisasi offline-first, dan tombol keluar akun.
-class ProfileScreen extends ConsumerWidget {
+/// Menampilkan identitas toko & pemilik, status sinkronisasi offline-first, cek pembaruan,
+/// dan tombol keluar akun.
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
-  Future<void> _runSyncAction(BuildContext context, Future<void> Function() action) async {
+  @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  bool _checkingUpdate = false;
+
+  Future<void> _runSyncAction(Future<void> Function() action) async {
     try {
       await action();
     } on Object catch (e) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)
         ?..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
     }
   }
 
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await ref.read(appUpdateCheckerProvider).checkForUpdate();
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      if (!result.hasUpdate || result.latest == null) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Aplikasi sudah menggunakan versi terbaru.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        return;
+      }
+
+      final info = result.latest!;
+      final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+      final preferredUrl = (isIos ? info.iosDownloadUrl : info.androidDownloadUrl) ?? info.releaseUrl;
+      final notesPreview = info.notesMarkdown.length > 260
+          ? '${info.notesMarkdown.substring(0, 259).trimRight()}…'
+          : info.notesMarkdown;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('update-available-dialog'),
+          title: Text('Pembaruan ${info.tag} Tersedia'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Versi ${info.version} (Build ${info.buildNumber}) sudah tersedia.',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink),
+                ),
+                if (notesPreview.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(notesPreview, style: const TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.4)),
+                ],
+                if (preferredUrl.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(preferredUrl, style: const TextStyle(fontSize: 11.5, color: AppColors.primaryText)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Tutup')),
+            if (preferredUrl.isNotEmpty)
+              FilledButton(
+                key: const Key('update-copy-link'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: preferredUrl));
+                  if (!dialogContext.mounted) return;
+                  Navigator.of(dialogContext).pop();
+                  if (!mounted) return;
+                  ScaffoldMessenger.maybeOf(context)
+                    ?..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        content: Text('Tautan unduhan pembaruan disalin.'),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                },
+                child: const Text('Salin Tautan'),
+              ),
+          ],
+        ),
+      );
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    } finally {
+      if (mounted && _checkingUpdate) setState(() => _checkingUpdate = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final sessionAsync = ref.watch(sessionProvider);
     final summary = ref.watch(syncSummaryProvider).value;
+    final updateChecker = ref.watch(appUpdateCheckerProvider);
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -91,9 +187,16 @@ class ProfileScreen extends ConsumerWidget {
                       const SizedBox(height: 8),
                       _SyncStatusSection(
                         summary: summary,
-                        onSyncNow: () => _runSyncAction(context, () => ref.read(syncRepositoryProvider).syncNow()),
-                        onRetryFailed: () =>
-                            _runSyncAction(context, () => ref.read(syncRepositoryProvider).retryFailed()),
+                        onSyncNow: () => _runSyncAction(() => ref.read(syncRepositoryProvider).syncNow()),
+                        onRetryFailed: () => _runSyncAction(() => ref.read(syncRepositoryProvider).retryFailed()),
+                      ),
+                      const SizedBox(height: 24),
+                      const _SectionHeading('APLIKASI'),
+                      const SizedBox(height: 8),
+                      _AppUpdateSection(
+                        versionLabel: 'v${updateChecker.currentVersion} (${updateChecker.currentBuildNumber})',
+                        checking: _checkingUpdate,
+                        onCheckUpdate: _checkForUpdate,
                       ),
                       const SizedBox(height: 24),
                       const _SectionHeading('SESI AKUN'),
@@ -373,6 +476,72 @@ class _SyncStatusSection extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _AppUpdateSection extends StatelessWidget {
+  const _AppUpdateSection({required this.versionLabel, required this.checking, required this.onCheckUpdate});
+
+  final String versionLabel;
+  final bool checking;
+  final VoidCallback onCheckUpdate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('profile-app-card'),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(kCardRadius),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _InfoRow(label: 'Versi aplikasi', value: versionLabel, valueKey: const Key('profile-app-version')),
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const Key('profile-check-update'),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(kCardRadius)),
+              onTap: checking ? null : onCheckUpdate,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 50),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.system_update_outlined, size: 19, color: AppColors.primaryText),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Cek Pembaruan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primaryText),
+                        ),
+                      ),
+                      if (checking)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+                        )
+                      else
+                        const Icon(Icons.chevron_right, size: 19, color: AppColors.subtle),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

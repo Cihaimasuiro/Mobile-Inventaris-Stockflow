@@ -20,6 +20,10 @@ abstract interface class ProductRepository {
   Future<Product> update(String id, ProductInput input);
 
   /// Soft archive (status ARCHIVED, sync PENDING). Tidak ada hard delete.
-  /// Throw: [NotFoundException].
+  /// Throw: [NotFoundException], [BusinessInactiveException].
   Future<void> archive(String id);
+
+  /// Aktifkan kembali produk yang diarsipkan (status ACTIVE, sync PENDING).
+  /// Throw: [NotFoundException], [DuplicateBarcodeException], [BusinessInactiveException].
+  Future<Product> unarchive(String id);
 }

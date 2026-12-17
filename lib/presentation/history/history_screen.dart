@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,8 @@ import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
 typedef _DateGroup = ({String label, List<StockTransaction> items});
 
+enum _DatePreset { all, today, last7Days, last30Days, custom }
+
 List<_DateGroup> _groupTransactionsByDate(List<StockTransaction> transactions) {
   final groups = <_DateGroup>[];
   for (final tx in transactions) {
@@ -28,8 +31,10 @@ List<_DateGroup> _groupTransactionsByDate(List<StockTransaction> transactions) {
   return groups;
 }
 
-/// Layar 06: Riwayat dan Sync (FR-19 sampai FR-22). Dikelompokkan per tanggal, filter jenis,
-/// tombol Sinkronkan, dan titik status sinkronisasi.
+String _shortDayMonth(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+
+/// Layar 06: Riwayat dan Sync (FR-19 sampai FR-22). Dikelompokkan per tanggal, pencarian lokal,
+/// filter jenis & rentang tanggal, tombol Sinkronkan, dan titik status sinkronisasi.
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -38,27 +43,185 @@ class HistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+  final _searchController = TextEditingController();
+
   /// `null` = ALL.
   TransactionType? _filter;
+  String _query = '';
+  _DatePreset _datePreset = _DatePreset.all;
+  DateTime? _startDate;
+  DateTime? _endDate;
+
   int _limit = kHistoryPageSize;
   int _loadedLimit = kHistoryPageSize;
   List<StockTransaction>? _cachedRawItems;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _resetPagination() {
+    _limit = kHistoryPageSize;
+    _loadedLimit = kHistoryPageSize;
+    _cachedRawItems = null;
+  }
 
   void _onFilterChanged(TransactionType? type) {
     if (type == _filter) return;
     setState(() {
       _filter = type;
-      _limit = kHistoryPageSize;
-      _loadedLimit = kHistoryPageSize;
-      _cachedRawItems = null;
+      _resetPagination();
     });
+  }
+
+  void _onQueryChanged(String value) {
+    final trimmed = value.trim();
+    if (trimmed == _query) return;
+    setState(() {
+      _query = trimmed;
+      _resetPagination();
+    });
+  }
+
+  void _applyDatePreset(_DatePreset preset, {DateTime? start, DateTime? end}) {
+    final now = clock.now().toLocal();
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime? nextStart;
+    DateTime? nextEnd;
+
+    switch (preset) {
+      case _DatePreset.all:
+        break;
+      case _DatePreset.today:
+        nextStart = today;
+        nextEnd = today;
+      case _DatePreset.last7Days:
+        nextStart = today.subtract(const Duration(days: 6));
+        nextEnd = today;
+      case _DatePreset.last30Days:
+        nextStart = today.subtract(const Duration(days: 29));
+        nextEnd = today;
+      case _DatePreset.custom:
+        nextStart = start;
+        nextEnd = end;
+    }
+
+    setState(() {
+      _datePreset = preset;
+      _startDate = nextStart;
+      _endDate = nextEnd;
+      _resetPagination();
+    });
+  }
+
+  void _resetAllFilters() {
+    _searchController.clear();
+    setState(() {
+      _filter = null;
+      _query = '';
+      _datePreset = _DatePreset.all;
+      _startDate = null;
+      _endDate = null;
+      _resetPagination();
+    });
+  }
+
+  String get _dateLabel => switch (_datePreset) {
+    _DatePreset.all => 'Tanggal',
+    _DatePreset.today => 'Hari Ini',
+    _DatePreset.last7Days => '7 Hari',
+    _DatePreset.last30Days => '30 Hari',
+    _DatePreset.custom when _startDate != null && _endDate != null =>
+      '${_shortDayMonth(_startDate!)}–${_shortDayMonth(_endDate!)}',
+    _DatePreset.custom => 'Tanggal',
+  };
+
+  Future<void> _openDateFilterSheet() async {
+    final choice = await showModalBottomSheet<_DatePreset>(
+      context: context,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Filter Tanggal Transaksi',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 8),
+              for (final option in [
+                (preset: _DatePreset.all, key: const Key('date-preset-all'), label: 'Semua Tanggal'),
+                (preset: _DatePreset.today, key: const Key('date-preset-today'), label: 'Hari Ini'),
+                (preset: _DatePreset.last7Days, key: const Key('date-preset-7d'), label: '7 Hari Terakhir'),
+                (preset: _DatePreset.last30Days, key: const Key('date-preset-30d'), label: '30 Hari Terakhir'),
+                (preset: _DatePreset.custom, key: const Key('date-preset-custom'), label: 'Pilih Rentang Tanggal...'),
+              ])
+                ListTile(
+                  key: option.key,
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  title: Text(
+                    option.label,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: _datePreset == option.preset ? FontWeight.w700 : FontWeight.w500,
+                      color: _datePreset == option.preset ? AppColors.primaryText : AppColors.ink,
+                    ),
+                  ),
+                  trailing: _datePreset == option.preset
+                      ? const Icon(Icons.check, size: 18, color: AppColors.primary)
+                      : null,
+                  onTap: () => Navigator.of(sheetContext).pop(option.preset),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (choice == null || !mounted) return;
+    if (choice != _DatePreset.custom) {
+      _applyDatePreset(choice);
+      return;
+    }
+
+    final now = clock.now().toLocal();
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: today.add(const Duration(days: 1)),
+      initialDateRange: _startDate != null && _endDate != null
+          ? DateTimeRange(start: _startDate!, end: _endDate!)
+          : DateTimeRange(start: today.subtract(const Duration(days: 6)), end: today),
+      helpText: 'Pilih Rentang Tanggal',
+      cancelText: 'Batal',
+      confirmText: 'Terapkan',
+      saveText: 'Terapkan',
+    );
+    if (picked == null || !mounted) return;
+    _applyDatePreset(_DatePreset.custom, start: picked.start, end: picked.end);
   }
 
   void _loadMore() => setState(() => _limit += kHistoryPageSize);
 
   @override
   Widget build(BuildContext context) {
-    final transactions = ref.watch(paginatedTransactionListProvider((type: _filter, limit: _limit + 1)));
+    final transactions = ref.watch(
+      paginatedTransactionListProvider((
+        type: _filter,
+        query: _query,
+        startDate: _startDate,
+        endDate: _endDate,
+        limit: _limit + 1,
+      )),
+    );
     final latestItems = transactions.value;
     if (latestItems != null) {
       _cachedRawItems = latestItems;
@@ -67,6 +230,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final rawItems = latestItems ?? _cachedRawItems;
     final effectiveLimit = latestItems != null ? _limit : _loadedLimit;
     final isLoadingMore = transactions.isLoading && rawItems != null;
+    final hasSearchOrDate = _query.isNotEmpty || _datePreset != _DatePreset.all;
 
     Widget content;
     if (transactions.hasError) {
@@ -74,14 +238,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     } else if (rawItems == null) {
       content = const Center(child: CircularProgressIndicator());
     } else if (rawItems.isEmpty) {
-      content = _EmptyHistory(filter: _filter);
+      content = _EmptyHistory(
+        filter: _filter,
+        hasSearchOrDate: hasSearchOrDate,
+        onReset: hasSearchOrDate ? _resetAllFilters : null,
+      );
     } else {
       final hasMore = rawItems.length > effectiveLimit;
       final items = hasMore ? rawItems.sublist(0, effectiveLimit) : rawItems;
       final groups = _groupTransactionsByDate(items);
 
       content = ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         itemCount: groups.length + (hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == groups.length) {
@@ -100,12 +269,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
           final group = groups[index];
           return Padding(
-            padding: const EdgeInsets.only(bottom: 18),
+            padding: const EdgeInsets.only(bottom: 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 8),
+                  padding: const EdgeInsets.only(left: 4, bottom: 6),
                   child: Text(
                     group.label,
                     style: const TextStyle(
@@ -154,32 +323,80 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         children: [
           Container(
             color: AppColors.primary,
-            padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 12, 16, 14),
-            child: Row(
+            padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 6, 16, 8),
+            child: Column(
               children: [
-                const Expanded(
-                  child: Text(
-                    'Riwayat',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.white,
-                      letterSpacing: -0.3,
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Riwayat',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.white,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const _SyncNowButton(),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const Key('history-search'),
+                  controller: _searchController,
+                  onChanged: _onQueryChanged,
+                  textInputAction: TextInputAction.search,
+                  style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                  decoration: InputDecoration(
+                    hintText: 'Cari nomor transaksi, produk, catatan...',
+                    hintStyle: const TextStyle(fontSize: 13, color: AppColors.muted),
+                    filled: true,
+                    fillColor: AppColors.white,
+                    isDense: true,
+                    constraints: const BoxConstraints(maxHeight: 36),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.muted),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            key: const Key('history-search-clear'),
+                            tooltip: 'Hapus pencarian',
+                            icon: const Icon(Icons.close, size: 17, color: AppColors.muted),
+                            onPressed: () {
+                              _searchController.clear();
+                              _onQueryChanged('');
+                            },
+                          ),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide.none,
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide.none,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                const _SyncNowButton(),
               ],
             ),
           ),
           Container(
             color: AppColors.white,
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            child: _FilterBar(selected: _filter, onChanged: _onFilterChanged),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: _FilterBar(
+              selected: _filter,
+              dateLabel: _dateLabel,
+              hasDateFilter: _datePreset != _DatePreset.all,
+              onChanged: _onFilterChanged,
+              onDateTap: _openDateFilterSheet,
+            ),
           ),
           const Divider(height: 1, thickness: 1, color: AppColors.line),
           const SyncStatusLine(),
@@ -191,10 +408,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 }
 
 class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.selected, required this.onChanged});
+  const _FilterBar({
+    required this.selected,
+    required this.dateLabel,
+    required this.hasDateFilter,
+    required this.onChanged,
+    required this.onDateTap,
+  });
 
   final TransactionType? selected;
+  final String dateLabel;
+  final bool hasDateFilter;
   final ValueChanged<TransactionType?> onChanged;
+  final VoidCallback onDateTap;
 
   @override
   Widget build(BuildContext context) {
@@ -205,13 +431,14 @@ class _FilterBar extends StatelessWidget {
         label: Text(label),
         selected: isSelected,
         showCheckmark: false,
+        visualDensity: VisualDensity.compact,
         onSelected: (_) => onChanged(value),
         selectedColor: AppColors.primary,
         backgroundColor: AppColors.white,
         side: BorderSide(color: isSelected ? AppColors.primary : AppColors.lineStrong),
         shape: const StadiumBorder(),
         labelStyle: TextStyle(
-          fontSize: 13,
+          fontSize: 12.5,
           fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
           color: isSelected ? AppColors.white : AppColors.inkSoft,
         ),
@@ -219,12 +446,31 @@ class _FilterBar extends StatelessWidget {
     }
 
     return Wrap(
-      spacing: 8,
-      runSpacing: 6,
+      spacing: 6,
+      runSpacing: 4,
       children: [
         pill(const Key('filter-all'), 'Semua', null),
         pill(const Key('filter-in'), 'Masuk', TransactionType.stockIn),
         pill(const Key('filter-out'), 'Keluar', TransactionType.stockOut),
+        ActionChip(
+          key: const Key('history-date-filter'),
+          visualDensity: VisualDensity.compact,
+          avatar: Icon(
+            Icons.calendar_today_outlined,
+            size: 13.5,
+            color: hasDateFilter ? AppColors.white : AppColors.inkSoft,
+          ),
+          label: Text(dateLabel),
+          onPressed: onDateTap,
+          backgroundColor: hasDateFilter ? AppColors.primary : AppColors.white,
+          side: BorderSide(color: hasDateFilter ? AppColors.primary : AppColors.lineStrong),
+          shape: const StadiumBorder(),
+          labelStyle: TextStyle(
+            fontSize: 12.5,
+            fontWeight: hasDateFilter ? FontWeight.w700 : FontWeight.w600,
+            color: hasDateFilter ? AppColors.white : AppColors.inkSoft,
+          ),
+        ),
       ],
     );
   }
@@ -289,15 +535,20 @@ class _SyncNowButton extends ConsumerWidget {
 }
 
 class _EmptyHistory extends StatelessWidget {
-  const _EmptyHistory({required this.filter});
+  const _EmptyHistory({required this.filter, required this.hasSearchOrDate, this.onReset});
 
   final TransactionType? filter;
+  final bool hasSearchOrDate;
+  final VoidCallback? onReset;
 
-  String get _message => switch (filter) {
-    TransactionType.stockIn => 'Belum ada transaksi masuk.',
-    TransactionType.stockOut => 'Belum ada transaksi keluar.',
-    null => 'Belum ada transaksi.',
-  };
+  String get _message {
+    if (hasSearchOrDate) return 'Tidak ada transaksi yang cocok dengan pencarian atau tanggal.';
+    return switch (filter) {
+      TransactionType.stockIn => 'Belum ada transaksi masuk.',
+      TransactionType.stockOut => 'Belum ada transaksi keluar.',
+      null => 'Belum ada transaksi.',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +566,14 @@ class _EmptyHistory extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.muted),
             ),
+            if (onReset != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                key: const Key('history-reset-filter'),
+                onPressed: onReset,
+                child: const Text('Reset Filter'),
+              ),
+            ],
           ],
         ),
       ),

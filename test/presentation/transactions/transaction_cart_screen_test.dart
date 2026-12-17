@@ -40,8 +40,13 @@ class _FailingCreateTransactionRepository implements TransactionRepository {
   final Object _error;
 
   @override
-  Stream<List<StockTransaction>> watchTransactions({TransactionType? type, int limit = 100}) =>
-      _inner.watchTransactions(type: type, limit: limit);
+  Stream<List<StockTransaction>> watchTransactions({
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  }) => _inner.watchTransactions(type: type, query: query, startDate: startDate, endDate: endDate, limit: limit);
 
   @override
   Stream<StockTransaction?> watchTransaction(String id) => _inner.watchTransaction(id);
@@ -78,6 +83,9 @@ class _FailingBarcodeProductRepository implements ProductRepository {
 
   @override
   Future<void> archive(String id) => _inner.archive(id);
+
+  @override
+  Future<Product> unarchive(String id) => _inner.unarchive(id);
 }
 
 Future<_CartHarness> _pumpCart(

@@ -8,10 +8,25 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
-### Planned (Pra-Syarat Store `v1.0.0`)
-- Unggah Android Release Keystore ke GitHub Actions Secrets (`ANDROID_KEYSTORE_*`) untuk APK/AAB Play Store.
-- Konfigurasi Apple Developer Distribution Certificate & Provisioning Profile untuk TestFlight/App Store.
-- Promosi `dev` → `main` lewat Release PR + 1 review.
+### Planned (Menuju `v0.1.0-rc.1` & `v1.0.0`)
+- Integrasi crash/error reporting produksi & UAT lapangan 48 jam (`v0.1.0-rc.1`).
+- Promosi `dev` → `main` lewat Release PR + 1 review untuk rilis stabil `v0.1.0`.
+- Apple Developer Distribution Certificate & Play Store AAB untuk rilis utama `v1.0.0`.
+
+---
+
+## [0.1.0-beta.2] - 2026-12-17
+
+Pra-rilis **Operational Polish & Backend Sync Alignment** (Build `2`), menyelaraskan aplikasi dengan pembaruan backend produksi 5/5 audit.
+
+### Added
+- **Aktifkan Kembali Produk (*Unarchive*):** produk berstatus `ARCHIVED` kini dapat dipulihkan kembali ke `ACTIVE` dari Layar Detail Produk dengan konfirmasi serta validasi keunikan barcode aktif (`DriftProductRepository` & `InMemoryProductRepository`).
+- **Pencarian & Filter Tanggal di Riwayat:** kolom pencarian instan (nomor transaksi, nama/barcode produk, catatan) serta pemilih rentang tanggal (`Hari Ini`, `7 Hari`, `30 Hari`, atau rentang kustom) pada Layar 06 Riwayat.
+- **Pemeriksa Pembaruan Aplikasi (`version.json`):** bagian **Aplikasi** di Layar Profil Bisnis menampilkan versi/build aktif serta tombol **Cek Pembaruan** yang membaca `version.json` dari CDN GitHub Releases (tanpa *rate limit* API) dan menyediakan salin tautan unduhan HTTPS aman.
+
+### Changed
+- **Pagination `/api/sync/pull`:** [HttpSyncRemote](lib/data/datasources/remote/http_sync_remote.dart) kini membaca kunci `cursor` dari backend terbaru dan mengirim batas halaman eksplisit `limit=200`.
+- **Pipeline Rilis:** `.github/workflows/release.yml` otomatis menyuntikkan `--dart-define=APP_VERSION` dan `--dart-define=APP_BUILD_NUMBER` saat membangun APK Android & IPA iOS agar tampilan versi aplikasi selalu cocok dengan tag rilis.
 
 ---
 

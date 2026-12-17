@@ -6,6 +6,7 @@ import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/product_repository.dart';
 import '../../domain/repositories/sync_repository.dart';
 import '../../domain/repositories/transaction_repository.dart';
+import '../update/app_update_checker.dart';
 
 /// Provider ABSTRAK. Implementasinya diisi lewat `ProviderScope(overrides: ...)` di
 /// `main.dart` (asli) atau `dev/main_fake.dart` (fake). Layer presentation hanya
@@ -25,3 +26,6 @@ final sessionProvider = StreamProvider<AuthSession?>((ref) => ref.watch(authRepo
 
 /// Status sinkronisasi untuk badge, dialog logout, dan loader initial pull.
 final syncSummaryProvider = StreamProvider<SyncSummary>((ref) => ref.watch(syncRepositoryProvider).watchSummary());
+
+/// Pemeriksa pembaruan rilis berbasis `version.json` GitHub Releases.
+final appUpdateCheckerProvider = Provider<AppUpdateChecker>((ref) => HttpAppUpdateChecker());

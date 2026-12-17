@@ -8,6 +8,7 @@ import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/core/update/app_update_checker.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/dev/fakes/fake_backend.dart';
@@ -81,12 +82,26 @@ class _StubSyncRepository implements SyncRepository {
   }
 }
 
+class _StubUpdateChecker implements AppUpdateChecker {
+  _StubUpdateChecker(this.result);
+
+  final AppUpdateCheckResult result;
+  @override
+  String get currentVersion => '0.1.0-beta.2';
+  @override
+  int get currentBuildNumber => 2;
+
+  @override
+  Future<AppUpdateCheckResult> checkForUpdate() async => result;
+}
+
 Future<void> _pumpProfile(
   WidgetTester tester, {
   AuthSession? session = kDemoSession,
   SyncSummary summary = const SyncSummary(initialPullDone: true),
   AuthRepository? authRepo,
   SyncRepository? syncRepo,
+  AppUpdateChecker? updateChecker,
   Size surfaceSize = const Size(390, 844),
 }) async {
   tester.view
@@ -105,6 +120,7 @@ Future<void> _pumpProfile(
       overrides: [
         authRepositoryProvider.overrideWithValue(authRepo ?? _StubAuthRepository(session)),
         syncRepositoryProvider.overrideWithValue(effectiveSync),
+        if (updateChecker != null) appUpdateCheckerProvider.overrideWithValue(updateChecker),
       ],
       child: MaterialApp(theme: buildAppTheme(), home: const ProfileScreen()),
     ),
@@ -358,6 +374,48 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Beranda'), findsOneWidget);
+    });
+  });
+
+  group('Cek Pembaruan Aplikasi', () {
+    testWidgets('menampilkan versi aktif dan dialog saat pembaruan tersedia', (tester) async {
+      await _pumpProfile(
+        tester,
+        updateChecker: _StubUpdateChecker(
+          const AppUpdateCheckResult.available(
+            AppUpdateInfo(
+              tag: 'v0.1.0-rc.1',
+              version: '0.1.0-rc.1',
+              buildNumber: 3,
+              prerelease: true,
+              releaseUrl: 'https://github.com/org/repo/releases/tag/v0.1.0-rc.1',
+              notesMarkdown: 'Perbaikan stabilitas.',
+              androidDownloadUrl: 'https://github.com/org/repo/releases/download/v0.1.0-rc.1/app.apk',
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('profile-app-version')), findsOneWidget);
+      final checkBtn = find.byKey(const Key('profile-check-update'));
+      await tester.ensureVisible(checkBtn);
+      await tester.tap(checkBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('update-available-dialog')), findsOneWidget);
+      expect(find.text('Pembaruan v0.1.0-rc.1 Tersedia'), findsOneWidget);
+      expect(find.byKey(const Key('update-copy-link')), findsOneWidget);
+    });
+
+    testWidgets('menampilkan SnackBar bila sudah versi terbaru', (tester) async {
+      await _pumpProfile(tester, updateChecker: _StubUpdateChecker(const AppUpdateCheckResult.upToDate()));
+
+      final checkBtn = find.byKey(const Key('profile-check-update'));
+      await tester.ensureVisible(checkBtn);
+      await tester.tap(checkBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Aplikasi sudah menggunakan versi terbaru.'), findsOneWidget);
     });
   });
 }

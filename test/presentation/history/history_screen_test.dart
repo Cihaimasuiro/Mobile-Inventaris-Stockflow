@@ -210,4 +210,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TransactionTile), findsNWidgets(50));
   });
+
+  testWidgets('pencarian lokal dan filter preset tanggal menyaring riwayat dan mendukung Reset Filter', (tester) async {
+    final h = await pumpApp(tester);
+    await h.openHistory();
+
+    await tester.enterText(find.byKey(const Key('history-search')), 'Beras');
+    await tester.pumpAndSettle();
+    expect(find.byType(TransactionTile), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-search-clear')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TransactionTile), findsNWidgets(5));
+
+    await tester.enterText(find.byKey(const Key('history-search')), 'tidak-ada-transaksi');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('history-reset-filter')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('history-reset-filter')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TransactionTile), findsNWidgets(5));
+
+    await tester.tap(find.byKey(const Key('history-date-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('date-preset-today')));
+    await tester.pumpAndSettle();
+    expect(find.text('Hari Ini'), findsOneWidget);
+  });
 }

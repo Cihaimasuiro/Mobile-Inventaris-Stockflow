@@ -27,8 +27,14 @@ class DriftTransactionRepository implements TransactionRepository {
   String get _businessId => _session.businessId;
 
   @override
-  Stream<List<StockTransaction>> watchTransactions({TransactionType? type, int limit = 100}) => _db.transactionDao
-      .watchList(_businessId, type: type, limit: limit)
+  Stream<List<StockTransaction>> watchTransactions({
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  }) => _db.transactionDao
+      .watchList(_businessId, type: type, query: query, startDate: startDate, endDate: endDate, limit: limit)
       .map((views) => views.map(transactionFromView).toList());
 
   @override

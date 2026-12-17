@@ -43,6 +43,9 @@ class _ThrowingProductRepository implements ProductRepository {
 
   @override
   Future<void> archive(String id) async => throw StateError('db locked');
+
+  @override
+  Future<Product> unarchive(String id) async => throw StateError('db locked');
 }
 
 Future<_CrudHarness> _pumpCrudApp(
@@ -532,6 +535,29 @@ void main() {
       expect(unitDropdown.onChanged, isNull);
       expect(updateBtn.onPressed, isNull);
       expect(archiveBtn.onPressed, isNull);
+    });
+
+    testWidgets('unarchive flow restores archived product to active and makes form editable again', (tester) async {
+      final h = await _pumpCrudApp(tester);
+      final target = h.backend.products.first;
+      h.backend.replaceProduct(target.copyWith(status: ProductStatus.archived));
+      h.backend.notify();
+
+      h.router.go(AppRoutes.product(target.id));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('product-unarchive')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('product-unarchive')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('unarchive-confirm-dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('unarchive-confirm-yes')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('product-archived-notice')), findsNothing);
+      final restored = h.backend.products.firstWhere((p) => p.id == target.id);
+      expect(restored.status, ProductStatus.active);
+      expect(tester.widget<TextField>(find.byKey(const Key('product-name'))).enabled, isTrue);
     });
 
     testWidgets('unknown productId shows not-found message without crashing', (tester) async {

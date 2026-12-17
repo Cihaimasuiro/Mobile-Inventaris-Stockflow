@@ -125,4 +125,29 @@ class DriftProductRepository implements ProductRepository {
       );
     });
   }
+
+  @override
+  Future<Product> unarchive(String id) {
+    return _db.transaction(() async {
+      await requireActiveBusiness(_db, _businessId);
+      final existing =
+          await _db.productDao.getById(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
+      if (existing.status == ProductStatus.active) return productFromRow(existing);
+      final barcode = existing.skuBarcode;
+      if (barcode != null && await _db.productDao.isBarcodeTaken(_businessId, barcode, exceptId: id)) {
+        throw DuplicateBarcodeException(barcode);
+      }
+      await _db.productDao.updateRow(
+        _businessId,
+        id,
+        ProductsCompanion(
+          status: const Value(ProductStatus.active),
+          syncStatus: const Value(SyncStatus.pending),
+          syncErrorCode: const Value(null),
+          updatedAt: Value(clock.now().toUtc()),
+        ),
+      );
+      return productFromRow((await _db.productDao.getById(_businessId, id))!);
+    });
+  }
 }

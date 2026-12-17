@@ -125,7 +125,11 @@ class HttpSyncRemote implements SyncRemote {
     final response = await guardApi(
       () => _dio.get<Map<String, dynamic>>(
         '/sync/pull',
-        queryParameters: {if (since != null) 'last_synced_at': since.toUtc().toIso8601String(), 'cursor': ?cursor},
+        queryParameters: {
+          if (since != null) 'last_synced_at': since.toUtc().toIso8601String(),
+          'cursor': ?cursor,
+          'limit': 200,
+        },
       ),
     );
 
@@ -137,7 +141,7 @@ class HttpSyncRemote implements SyncRemote {
     final transactions = [for (final raw in _asList(data['transactions'])) _parseTransaction(_asMap(raw))];
 
     final hasMore = _readBool(data, 'has_more', 'hasMore') ?? false;
-    final nextCursor = _readString(data, 'next_cursor', 'nextCursor');
+    final nextCursor = _readString(data, 'cursor', 'next_cursor', 'nextCursor');
 
     return PullPage(
       serverTime: serverTime,

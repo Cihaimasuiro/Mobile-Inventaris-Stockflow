@@ -220,6 +220,63 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     }
   }
 
+  Future<void> _confirmAndUnarchive(Product product) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('unarchive-confirm-dialog'),
+        title: const Text('Aktifkan Kembali Produk?'),
+        content: Text(
+          'Produk "${product.name}" akan kembali muncul di katalog aktif dan dapat dipakai pada transaksi stok.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Batal')),
+          FilledButton(
+            key: const Key('unarchive-confirm-yes'),
+            style: FilledButton.styleFrom(minimumSize: const Size(kMinTouchTarget, kMinTouchTarget)),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Ya, Aktifkan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _submitting = true;
+      _formError = null;
+    });
+
+    try {
+      await ref.read(productRepositoryProvider).unarchive(widget.productId);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Produk diaktifkan kembali.'), behavior: SnackBarBehavior.floating),
+        );
+    } on DuplicateBarcodeException catch (e) {
+      if (mounted) {
+        final message = messageOf(e);
+        setState(() {
+          _fieldErrors = {'skuBarcode': message};
+          _formError = message;
+        });
+      }
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _formError = messageOf(e));
+      }
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() => _formError = messageOf(e));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final asyncProduct = ref.watch(productDetailProvider(widget.productId));
@@ -270,21 +327,33 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 const SizedBox(height: 12),
                 Container(
                   key: const Key('product-archived-notice'),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
                   decoration: BoxDecoration(
                     color: AppColors.pendingTint,
                     borderRadius: BorderRadius.circular(kRadius),
                     border: Border.all(color: AppColors.pending.withValues(alpha: 0.35)),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.inventory_2_outlined, color: AppColors.pendingText, size: 18),
-                      SizedBox(width: 8),
-                      Expanded(
+                      const Icon(Icons.inventory_2_outlined, color: AppColors.pendingText, size: 18),
+                      const SizedBox(width: 8),
+                      const Expanded(
                         child: Text(
                           'Produk sudah diarsipkan (hanya baca).',
                           style: TextStyle(color: AppColors.pendingText, fontSize: 13, fontWeight: FontWeight.w600),
                         ),
+                      ),
+                      const SizedBox(width: 6),
+                      TextButton(
+                        key: const Key('product-unarchive'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.primaryText,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        onPressed: _submitting ? null : () => _confirmAndUnarchive(product),
+                        child: const Text('Aktifkan'),
                       ),
                     ],
                   ),
