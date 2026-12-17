@@ -3,6 +3,7 @@ import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/product_monogram.dart';
 
 /// Baris produk ringkas untuk Layar 02 (Beranda & Katalog) bergaya Calm Editorial Utility.
@@ -106,10 +107,8 @@ class ProductTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      '${p.currentStock}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    RollingIntText(
+                      value: p.currentStock,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,

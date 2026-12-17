@@ -16,6 +16,7 @@ import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 
 /// Layar 07: Detail, Edit & Arsip Produk (FR-08).
@@ -443,13 +444,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 key: const Key('product-update'),
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
                 onPressed: editable ? _update : null,
-                child: _submitting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                      )
-                    : const Text('Simpan Perubahan'),
+                child: MorphingButtonContent(loading: _submitting, label: 'Simpan Perubahan'),
               ),
               const SizedBox(height: 8),
               Center(
@@ -617,9 +612,9 @@ class _ProductSummaryCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.baseline,
                       textBaseline: TextBaseline.alphabetic,
                       children: [
-                        Text(
-                          '${product.currentStock}',
-                          key: const Key('product-current-stock'),
+                        RollingIntText(
+                          value: product.currentStock,
+                          textKey: const Key('product-current-stock'),
                           style: TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.w800,

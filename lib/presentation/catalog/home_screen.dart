@@ -11,6 +11,7 @@ import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/catalog/product_tile.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/product_monogram.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
@@ -106,7 +107,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           Expanded(
             child: filteredProducts.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const CatalogSkeletonList(),
               error: (error, _) => Center(child: Text(messageOf(error))),
               data: (items) {
                 if (items.isEmpty) {
@@ -120,43 +121,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       onRetry: _triggerSync,
                     );
                   }
-                  return _EmptyCatalog(onAddProduct: () => context.push(AppRoutes.newProduct));
-                }
-                return CustomScrollView(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
-                      sliver: DecoratedSliver(
-                        decoration: BoxDecoration(
-                          color: AppColors.white,
-                          borderRadius: BorderRadius.circular(kCardRadius),
-                          border: Border.all(color: AppColors.line),
+                  return RefreshIndicator(
+                    color: AppColors.primary,
+                    onRefresh: _triggerSync,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _EmptyCatalog(onAddProduct: () => context.push(AppRoutes.newProduct)),
                         ),
-                        sliver: SliverList.separated(
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: 1, thickness: 1, indent: 14, endIndent: 14, color: AppColors.line),
-                          itemBuilder: (context, index) {
-                            final product = items[index];
-                            final isFirst = index == 0;
-                            final isLast = index == items.length - 1;
-                            final radius = BorderRadius.vertical(
-                              top: isFirst ? const Radius.circular(kCardRadius) : Radius.zero,
-                              bottom: isLast ? const Radius.circular(kCardRadius) : Radius.zero,
-                            );
-                            return ProductTile(
-                              key: Key('product-${product.id}'),
-                              product: product,
-                              grouped: true,
-                              borderRadius: radius,
-                              onTap: () => context.push(AppRoutes.product(product.id)),
-                            );
-                          },
+                      ],
+                    ),
+                  );
+                }
+                return RefreshIndicator(
+                  color: AppColors.primary,
+                  onRefresh: _triggerSync,
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+                        sliver: DecoratedSliver(
+                          decoration: BoxDecoration(
+                            color: AppColors.white,
+                            borderRadius: BorderRadius.circular(kCardRadius),
+                            border: Border.all(color: AppColors.line),
+                          ),
+                          sliver: SliverList.separated(
+                            itemCount: items.length,
+                            separatorBuilder: (_, _) => const Divider(
+                              height: 1,
+                              thickness: 1,
+                              indent: 14,
+                              endIndent: 14,
+                              color: AppColors.line,
+                            ),
+                            itemBuilder: (context, index) {
+                              final product = items[index];
+                              final isFirst = index == 0;
+                              final isLast = index == items.length - 1;
+                              final radius = BorderRadius.vertical(
+                                top: isFirst ? const Radius.circular(kCardRadius) : Radius.zero,
+                                bottom: isLast ? const Radius.circular(kCardRadius) : Radius.zero,
+                              );
+                              return ProductTile(
+                                key: Key('product-${product.id}'),
+                                product: product,
+                                grouped: true,
+                                borderRadius: radius,
+                                onTap: () => context.push(AppRoutes.product(product.id)),
+                              );
+                            },
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 );
               },
             ),
@@ -303,7 +326,9 @@ class _HomeHeader extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: kMinTouchTarget, minWidth: kMinTouchTarget),
                       child: Center(
-                        child: Container(
+                        child: AnimatedContainer(
+                          duration: AppMotion.duration(context, AppMotion.control),
+                          curve: AppMotion.easeOut,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           decoration: BoxDecoration(
                             color: !isSyncing && isOffline ? AppColors.pendingTint : AppColors.primaryDark,
@@ -396,23 +421,27 @@ class _HomeHeader extends StatelessWidget {
                   child: Icon(Icons.search, color: AppColors.muted, size: 19),
                 ),
                 prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: kMinTouchTarget),
-                suffixIcon: query.isNotEmpty
-                    ? IconButton(
-                        key: const Key('home-search-clear'),
-                        tooltip: 'Hapus pencarian',
-                        onPressed: onClearSearch,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                        icon: const Icon(Icons.close, color: AppColors.muted, size: 18),
-                      )
-                    : IconButton(
-                        key: const Key('home-search-scan'),
-                        tooltip: 'Scan barcode',
-                        onPressed: onScanTap,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-                        icon: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 20),
-                      ),
+                suffixIcon: AnimatedSwitcher(
+                  duration: AppMotion.duration(context, AppMotion.micro),
+                  transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                  child: query.isNotEmpty
+                      ? IconButton(
+                          key: const Key('home-search-clear'),
+                          tooltip: 'Hapus pencarian',
+                          onPressed: onClearSearch,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                          icon: const Icon(Icons.close, color: AppColors.muted, size: 18),
+                        )
+                      : IconButton(
+                          key: const Key('home-search-scan'),
+                          tooltip: 'Scan barcode',
+                          onPressed: onScanTap,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                          icon: const Icon(Icons.qr_code_scanner, color: AppColors.primary, size: 20),
+                        ),
+                ),
                 suffixIconConstraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
                 enabledBorder: OutlineInputBorder(
@@ -457,7 +486,9 @@ class _ArchivedToggle extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
             child: Center(
-              child: Container(
+              child: AnimatedContainer(
+                duration: AppMotion.duration(context, AppMotion.micro),
+                curve: AppMotion.easeOut,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: bg,
@@ -562,37 +593,39 @@ class _QuickActionItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(kRadius),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 66, minWidth: kMinTouchTarget),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: circleColor, shape: BoxShape.circle),
-                    child: Icon(icon, color: AppColors.white, size: 20),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
-                  ),
-                ],
+    return TactileTap(
+      child: Semantics(
+        button: true,
+        label: label,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(kRadius),
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 66, minWidth: kMinTouchTarget),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: circleColor, shape: BoxShape.circle),
+                      child: Icon(icon, color: AppColors.white, size: 20),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

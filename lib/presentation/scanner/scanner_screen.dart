@@ -14,6 +14,7 @@ import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/validation/product_input_validator.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 
 /// Builder opsional untuk mengganti preview kamera asli (berguna untuk widget test tanpa hardware kamera).
 typedef ScannerViewBuilder = Widget Function(BuildContext context, void Function(String code) onDetectCode);
@@ -292,16 +293,22 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
                             : _CameraErrorView(onManualInput: _openManualInputDialog, onRetry: _retryCamera))
                       : _ViewfinderOverlay(compact: result != null, onManualInput: _openManualInputDialog),
                 ),
-                if (result != null)
-                  _ScanResultSheet(
-                    result: result,
-                    onAddToCart: (product) =>
-                        context.pushReplacement('${AppRoutes.newTransaction}?productId=${product.id}'),
-                    onViewDetail: (product) => context.pushReplacement(AppRoutes.product(product.id)),
-                    onCreateProduct: (code) =>
-                        context.pushReplacement('${AppRoutes.newProduct}?barcode=${Uri.encodeComponent(code)}'),
-                    onRescan: _rescan,
-                  ),
+                AnimatedSize(
+                  duration: AppMotion.duration(context, AppMotion.control),
+                  curve: AppMotion.easeOut,
+                  alignment: Alignment.bottomCenter,
+                  child: result != null
+                      ? _ScanResultSheet(
+                          result: result,
+                          onAddToCart: (product) =>
+                              context.pushReplacement('${AppRoutes.newTransaction}?productId=${product.id}'),
+                          onViewDetail: (product) => context.pushReplacement(AppRoutes.product(product.id)),
+                          onCreateProduct: (code) =>
+                              context.pushReplacement('${AppRoutes.newProduct}?barcode=${Uri.encodeComponent(code)}'),
+                          onRescan: _rescan,
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ],
             ),
           ),
@@ -331,7 +338,7 @@ class _TopOverlayBar extends StatelessWidget {
   final VoidCallback onBack;
   final VoidCallback onToggleFlash;
 
-  Widget _buildFlashButton({required bool torchOn, required bool enabled}) {
+  Widget _buildFlashButton(BuildContext context, {required bool torchOn, required bool enabled}) {
     final activeBg = torchOn ? AppColors.pending.withValues(alpha: 0.28) : Colors.black.withValues(alpha: 0.45);
     final disabledBg = Colors.black.withValues(alpha: 0.28);
     final fg = torchOn ? AppColors.pending : AppColors.white;
@@ -364,7 +371,11 @@ class _TopOverlayBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(torchOn ? Icons.flash_on : Icons.bolt, size: 16),
+              AnimatedSwitcher(
+                duration: AppMotion.duration(context, AppMotion.micro),
+                transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                child: Icon(torchOn ? Icons.flash_on : Icons.bolt, key: ValueKey(torchOn), size: 16),
+              ),
               const SizedBox(width: 4),
               const Text('Flash', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
             ],
@@ -419,11 +430,11 @@ class _TopOverlayBar extends StatelessWidget {
                     state.isInitialized &&
                     state.isRunning &&
                     state.torchState != TorchState.unavailable;
-                return _buildFlashButton(torchOn: torchOn, enabled: enabled);
+                return _buildFlashButton(context, torchOn: torchOn, enabled: enabled);
               },
             )
           else
-            _buildFlashButton(torchOn: false, enabled: false),
+            _buildFlashButton(context, torchOn: false, enabled: false),
         ],
       ),
     );

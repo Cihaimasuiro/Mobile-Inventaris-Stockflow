@@ -231,6 +231,10 @@ void main() {
       await tester.tap(find.byKey(const Key('detail-back')));
       await tester.pumpAndSettle();
 
+      expect(find.byType(HistoryScreen), findsOneWidget);
+      await tester.tap(find.byKey(const Key('nav-home')));
+      await tester.pumpAndSettle();
+
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('15'), findsOneWidget);
 
@@ -254,7 +258,14 @@ void main() {
       await tester.tap(find.byKey(const Key('detail-back')));
       await tester.pumpAndSettle();
 
+      // Tombol "Kembali ke Riwayat" langsung membawa ke tab Riwayat: kedua transaksi tampil Menunggu.
+      expect(find.byType(HistoryScreen), findsOneWidget);
+      expect(find.text('Menunggu'), findsNWidgets(2));
+      expect(find.text('Tersinkron'), findsNothing);
+
       // Verifikasi stok akurat di HomeScreen dan indikator PENDING (1 produk + 2 transaksi).
+      await tester.tap(find.byKey(const Key('nav-home')));
+      await tester.pumpAndSettle();
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
       expect(find.byKey(const Key('sync-status-line')), findsOneWidget);
@@ -262,16 +273,7 @@ void main() {
       expect(h.server.products, isEmpty);
       expect(h.server.transactions, isEmpty);
 
-      // Di Riwayat, kedua transaksi tampil dengan status Menunggu.
-      await tester.tap(find.byKey(const Key('nav-history')));
-      await tester.pumpAndSettle();
-      expect(find.byType(HistoryScreen), findsOneWidget);
-      expect(find.text('Menunggu'), findsNWidgets(2));
-      expect(find.text('Tersinkron'), findsNothing);
-
       // 4. Server kembali online -> ketuk home-sync-badge di Beranda -> UI reaktif berubah ke Tersinkron.
-      await tester.tap(find.byKey(const Key('nav-home')));
-      await tester.pumpAndSettle();
       h.server.offline = false;
 
       await tester.tap(find.byKey(const Key('home-sync-badge')));

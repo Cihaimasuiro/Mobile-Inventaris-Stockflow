@@ -14,6 +14,7 @@ import 'package:stokflow/domain/validation/new_transaction_validator.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 import 'package:stokflow/presentation/transactions/product_picker_sheet.dart';
 
@@ -431,13 +432,7 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                   foregroundColor: AppColors.white,
                 ),
                 onPressed: _submitting ? null : () => _submit(liveMap),
-                child: _submitting
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                      )
-                    : Text(submitLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: MorphingButtonContent(loading: _submitting, label: submitLabel),
               ),
             ),
           ),

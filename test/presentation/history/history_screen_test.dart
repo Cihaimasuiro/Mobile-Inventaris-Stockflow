@@ -237,4 +237,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hari Ini'), findsOneWidget);
   });
+
+  testWidgets('bottom sheet Filter Tanggal tampil di root navigator menutupi navigasi bawah', (tester) async {
+    final h = await pumpApp(tester);
+    await h.openHistory();
+
+    await tester.tap(find.byKey(const Key('history-date-filter')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Filter Tanggal Transaksi'), findsOneWidget);
+    // Karena memakai useRootNavigator: true, sheet duduk di atas AppBottomBar (posisi bawah menyentuh tepi layar).
+    final sheetBottom = tester.getBottomLeft(find.byType(BottomSheet)).dy;
+    final barTop = tester.getTopLeft(find.byKey(const Key('nav-home'))).dy;
+    expect(sheetBottom, greaterThan(barTop));
+  });
 }

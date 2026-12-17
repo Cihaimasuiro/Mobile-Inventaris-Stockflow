@@ -12,6 +12,7 @@ import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
 import 'package:stokflow/presentation/history/transaction_tile.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
 typedef _DateGroup = ({String label, List<StockTransaction> items});
@@ -141,6 +142,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Future<void> _openDateFilterSheet() async {
     final choice = await showModalBottomSheet<_DatePreset>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (sheetContext) => SafeArea(
@@ -211,6 +213,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   void _loadMore() => setState(() => _limit += kHistoryPageSize);
 
+  Future<void> _refreshSync() async {
+    try {
+      await ref.read(syncRepositoryProvider).syncNow();
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final transactions = ref.watch(
@@ -236,84 +249,101 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     if (transactions.hasError) {
       content = Center(child: Text(messageOf(transactions.error!)));
     } else if (rawItems == null) {
-      content = const Center(child: CircularProgressIndicator());
+      content = const HistorySkeletonList();
     } else if (rawItems.isEmpty) {
-      content = _EmptyHistory(
-        filter: _filter,
-        hasSearchOrDate: hasSearchOrDate,
-        onReset: hasSearchOrDate ? _resetAllFilters : null,
+      content = RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: _refreshSync,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _EmptyHistory(
+                filter: _filter,
+                hasSearchOrDate: hasSearchOrDate,
+                onReset: hasSearchOrDate ? _resetAllFilters : null,
+              ),
+            ),
+          ],
+        ),
       );
     } else {
       final hasMore = rawItems.length > effectiveLimit;
       final items = hasMore ? rawItems.sublist(0, effectiveLimit) : rawItems;
       final groups = _groupTransactionsByDate(items);
 
-      content = ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        itemCount: groups.length + (hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == groups.length) {
-            return Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: OutlinedButton(
-                key: const Key('history-load-more'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
-                onPressed: isLoadingMore ? null : _loadMore,
-                child: isLoadingMore
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Muat lebih banyak'),
-              ),
-            );
-          }
+      content = RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: _refreshSync,
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemCount: groups.length + (hasMore ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index == groups.length) {
+              return Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: OutlinedButton(
+                  key: const Key('history-load-more'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(kMinTouchTarget)),
+                  onPressed: isLoadingMore ? null : _loadMore,
+                  child: isLoadingMore
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Text('Muat lebih banyak'),
+                ),
+              );
+            }
 
-          final group = groups[index];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 6),
-                  child: Text(
-                    group.label,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.7,
-                      color: AppColors.muted,
+            final group = groups[index];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 6),
+                    child: Text(
+                      group.label,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ),
-                ),
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(kCardRadius),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < group.items.length; i++) ...[
-                        if (i > 0)
-                          const Divider(height: 1, thickness: 1, indent: 14, endIndent: 14, color: AppColors.line),
-                        TransactionTile(
-                          key: ValueKey('tx-${group.items[i].id}'),
-                          transaction: group.items[i],
-                          grouped: true,
-                          borderRadius: BorderRadius.vertical(
-                            top: i == 0 ? const Radius.circular(kCardRadius) : Radius.zero,
-                            bottom: i == group.items.length - 1 ? const Radius.circular(kCardRadius) : Radius.zero,
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(kCardRadius),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < group.items.length; i++) ...[
+                          if (i > 0)
+                            const Divider(height: 1, thickness: 1, indent: 14, endIndent: 14, color: AppColors.line),
+                          TransactionTile(
+                            key: ValueKey('tx-${group.items[i].id}'),
+                            transaction: group.items[i],
+                            grouped: true,
+                            borderRadius: BorderRadius.vertical(
+                              top: i == 0 ? const Radius.circular(kCardRadius) : Radius.zero,
+                              bottom: i == group.items.length - 1 ? const Radius.circular(kCardRadius) : Radius.zero,
+                            ),
+                            onTap: () => context.push(AppRoutes.transaction(group.items[i].id)),
                           ),
-                          onTap: () => context.push(AppRoutes.transaction(group.items[i].id)),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                ],
+              ),
+            );
+          },
+        ),
       );
     }
 
@@ -361,17 +391,21 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     constraints: const BoxConstraints(maxHeight: 36),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.muted),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            key: const Key('history-search-clear'),
-                            tooltip: 'Hapus pencarian',
-                            icon: const Icon(Icons.close, size: 17, color: AppColors.muted),
-                            onPressed: () {
-                              _searchController.clear();
-                              _onQueryChanged('');
-                            },
-                          ),
+                    suffixIcon: AnimatedSwitcher(
+                      duration: AppMotion.duration(context, AppMotion.micro),
+                      transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                      child: _query.isEmpty
+                          ? const SizedBox.shrink(key: ValueKey('history-search-empty'))
+                          : IconButton(
+                              key: const Key('history-search-clear'),
+                              tooltip: 'Hapus pencarian',
+                              icon: const Icon(Icons.close, size: 17, color: AppColors.muted),
+                              onPressed: () {
+                                _searchController.clear();
+                                _onQueryChanged('');
+                              },
+                            ),
+                    ),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(999),
@@ -508,23 +542,28 @@ class _SyncNowButton extends ConsumerWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 decoration: BoxDecoration(color: AppColors.primaryDark, borderRadius: BorderRadius.circular(999)),
-                child: syncing
-                    ? const SizedBox(
-                        width: 15,
-                        height: 15,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                      )
-                    : const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.sync, size: 15, color: AppColors.white),
-                          SizedBox(width: 6),
-                          Text(
-                            'Sinkronkan',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.white),
-                          ),
-                        ],
-                      ),
+                child: AnimatedSwitcher(
+                  duration: AppMotion.duration(context, AppMotion.micro),
+                  child: syncing
+                      ? const SizedBox(
+                          key: ValueKey('history-syncing'),
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                        )
+                      : const Row(
+                          key: ValueKey('history-sync-idle'),
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.sync, size: 15, color: AppColors.white),
+                            SizedBox(width: 6),
+                            Text(
+                              'Sinkronkan',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.white),
+                            ),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),

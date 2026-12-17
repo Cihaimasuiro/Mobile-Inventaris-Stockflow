@@ -115,10 +115,10 @@ void main() {
       expect(idField.decoration?.hintText, '0812-3456-7890 atau email');
       expect(passField.decoration?.hintText, 'Minimal 6 karakter');
 
-      final activeTab = tester.widget<AnimatedContainer>(
-        find.descendant(of: find.byKey(const Key('tab-login')), matching: find.byType(AnimatedContainer)),
-      );
-      expect((activeTab.decoration as BoxDecoration?)?.color, AppColors.primary);
+      final activePillAlign = tester.widget<AnimatedAlign>(find.byKey(const Key('auth-mode-pill-align')));
+      final activePill = tester.widget<DecoratedBox>(find.byKey(const Key('auth-mode-pill')));
+      expect(activePillAlign.alignment, Alignment.centerLeft);
+      expect((activePill.decoration as BoxDecoration).color, AppColors.primary);
     });
 
     testWidgets('submit kosong menampilkan kesalahan per field dan tidak memanggil server', (tester) async {

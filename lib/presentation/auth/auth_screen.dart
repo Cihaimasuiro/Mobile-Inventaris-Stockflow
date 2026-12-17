@@ -9,6 +9,7 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/transaction_number.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/stokflow_logo.dart';
 
 /// Layar 01: Masuk dan Daftar Baru (+ buat toko). FR-01 sampai FR-03.
@@ -235,7 +236,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                         ),
                         onPressed: () => setState(() => _showPassword = !_showPassword),
-                        child: Text(_showPassword ? 'Sembunyikan' : 'Tampilkan'),
+                        child: AnimatedSwitcher(
+                          duration: AppMotion.duration(context, AppMotion.micro),
+                          child: Text(_showPassword ? 'Sembunyikan' : 'Tampilkan', key: ValueKey(_showPassword)),
+                        ),
                       ),
                     ),
                     if (register) ...[
@@ -296,13 +300,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                       ),
                       onPressed: _submitting ? null : _submit,
-                      child: _submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                            )
-                          : Text(register ? 'Buat Toko & Masuk' : 'Masuk ke Toko'),
+                      child: MorphingButtonContent(
+                        loading: _submitting,
+                        label: register ? 'Buat Toko & Masuk' : 'Masuk ke Toko',
+                      ),
                     ),
                   ],
                 ),
@@ -390,6 +391,8 @@ class _ModeTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final duration = AppMotion.duration(context, AppMotion.control);
+
     Widget tab(Key key, String label, _Mode value) {
       final selected = mode == value;
       return Expanded(
@@ -400,22 +403,18 @@ class _ModeTabs extends StatelessWidget {
             key: key,
             borderRadius: BorderRadius.circular(999),
             onTap: () => onChanged(value),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              alignment: Alignment.center,
+            child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: kMinTouchTarget),
-              decoration: BoxDecoration(
-                color: selected ? AppColors.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? AppColors.white : AppColors.inkSoft,
+              child: Center(
+                child: AnimatedDefaultTextStyle(
+                  duration: duration,
+                  curve: AppMotion.easeOut,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? AppColors.white : AppColors.inkSoft,
+                  ),
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
             ),
@@ -427,10 +426,30 @@ class _ModeTabs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(999)),
-      child: Row(
+      child: Stack(
         children: [
-          tab(const Key('tab-login'), 'Masuk', _Mode.login),
-          tab(const Key('tab-register'), 'Daftar Baru', _Mode.register),
+          Positioned.fill(
+            child: AnimatedAlign(
+              key: const Key('auth-mode-pill-align'),
+              alignment: mode == _Mode.login ? Alignment.centerLeft : Alignment.centerRight,
+              duration: duration,
+              curve: AppMotion.easeOut,
+              child: FractionallySizedBox(
+                widthFactor: 0.5,
+                heightFactor: 1,
+                child: DecoratedBox(
+                  key: const Key('auth-mode-pill'),
+                  decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(999)),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              tab(const Key('tab-login'), 'Masuk', _Mode.login),
+              tab(const Key('tab-register'), 'Daftar Baru', _Mode.register),
+            ],
+          ),
         ],
       ),
     );

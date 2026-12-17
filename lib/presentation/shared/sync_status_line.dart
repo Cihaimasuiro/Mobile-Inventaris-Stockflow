@@ -6,6 +6,7 @@ import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 
 /// Teks ringkas status sinkronisasi, atau `null` jika semua aman (tidak ada yang ditampilkan).
 String? syncStatusMessage(SyncSummary s) {
@@ -59,58 +60,69 @@ class SyncStatusLine extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final summary = ref.watch(syncSummaryProvider).value;
     final message = summary == null ? null : syncStatusMessage(summary);
-    if (summary == null || message == null) return const SizedBox.shrink();
+    final duration = AppMotion.duration(context, AppMotion.control);
 
-    final problem = summary.failedCount > 0 || summary.issue != null;
-    final color = problem ? AppColors.error : AppColors.pendingText;
-    final background = problem ? AppColors.errorTint : AppColors.pendingTint;
+    Widget banner = const SizedBox.shrink(key: ValueKey('sync-line-hidden'));
+    if (summary != null && message != null) {
+      final problem = summary.failedCount > 0 || summary.issue != null;
+      final color = problem ? AppColors.error : AppColors.pendingText;
+      final background = problem ? AppColors.errorTint : AppColors.pendingTint;
 
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        key: const Key('sync-status-line'),
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: background,
-          border: Border(bottom: BorderSide(color: color.withValues(alpha: 0.18))),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        constraints: const BoxConstraints(minHeight: kMinTouchTarget),
-        child: Row(
-          children: [
-            Icon(_statusIcon(summary), color: color, size: 16),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
-              ),
-            ),
-            if (summary.issue == SyncIssue.authRequired)
-              TextButton(
-                key: const Key('sync-relogin'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                  minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+      banner = Semantics(
+        key: ValueKey('sync-line-$message'),
+        liveRegion: true,
+        child: Container(
+          key: const Key('sync-status-line'),
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: background,
+            border: Border(bottom: BorderSide(color: color.withValues(alpha: 0.18))),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+          child: Row(
+            children: [
+              Icon(_statusIcon(summary), color: color, size: 16),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3),
                 ),
-                onPressed: () => _relogin(context, ref),
-                child: const Text('Login ulang'),
-              )
-            else if (summary.issue == null && summary.failedCount > 0)
-              TextButton(
-                key: const Key('sync-retry'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                  minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                ),
-                onPressed: () => _retryFailed(context, ref),
-                child: const Text('Coba lagi'),
               ),
-          ],
+              if (summary.issue == SyncIssue.authRequired)
+                TextButton(
+                  key: const Key('sync-relogin'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => _relogin(context, ref),
+                  child: const Text('Login ulang'),
+                )
+              else if (summary.issue == null && summary.failedCount > 0)
+                TextButton(
+                  key: const Key('sync-retry'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => _retryFailed(context, ref),
+                  child: const Text('Coba lagi'),
+                ),
+            ],
+          ),
         ),
-      ),
+      );
+    }
+
+    return AnimatedSize(
+      duration: duration,
+      curve: AppMotion.easeOut,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(duration: duration, switchInCurve: AppMotion.easeOut, child: banner),
     );
   }
 }

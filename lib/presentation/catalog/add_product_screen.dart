@@ -12,6 +12,7 @@ import 'package:stokflow/domain/validation/product_input_validator.dart';
 import 'package:stokflow/presentation/catalog/product_form_fields.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
 import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 
 /// Layar 03: Form Tambah Produk (FR-04 sampai FR-07).
 /// Menyimpan master produk ke database lokal dengan status sinkronisasi PENDING.
@@ -271,13 +272,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
             key: const Key('product-save'),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
             onPressed: _submitting ? null : _submit,
-            child: _submitting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
-                  )
-                : const Text('Simpan Produk'),
+            child: MorphingButtonContent(loading: _submitting, label: 'Simpan Produk'),
           ),
         ),
       ),

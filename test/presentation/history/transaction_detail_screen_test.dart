@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
+import 'package:stokflow/presentation/history/history_screen.dart';
 
 import '../../support/pump_app.dart';
 
@@ -78,15 +82,55 @@ void main() {
     expect(find.byKey(const Key('detail-retry')), findsNothing);
   });
 
-  testWidgets('Kembali ke Riwayat membuka daftar riwayat', (tester) async {
-    await openDetail(tester, 2);
+  testWidgets('Kembali ke Riwayat membuka daftar riwayat walau dibuka dari Beranda', (tester) async {
+    final h = await pumpApp(tester);
+    final txId = h.backend.transactions[2].id;
+    // Simulasikan membuka Detail Transaksi setelah simpan transaksi dari Beranda (push di atas /home).
+    unawaited(h.router.push(AppRoutes.transaction(txId)));
+    await tester.pumpAndSettle();
 
     final back = find.byKey(const Key('detail-back'));
     await tester.ensureVisible(back);
     await tester.tap(back);
     await tester.pumpAndSettle();
 
-    expect(find.text('Riwayat'), findsWidgets);
+    expect(find.byType(HistoryScreen), findsOneWidget);
+    expect(h.router.routerDelegate.currentConfiguration.last.matchedLocation, AppRoutes.history);
+  });
+
+  testWidgets('tombol salin ID Sinkron menyalin UUID ke clipboard dan menampilkan konfirmasi centang', (tester) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedText = (call.arguments as Map<dynamic, dynamic>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    final h = await openDetail(tester, 2);
+    final expectedId = h.backend.transactions[2].id;
+
+    final copyBtn = find.byKey(const Key('detail-copy-sync-id'));
+    await tester.ensureVisible(copyBtn);
+    await tester.tap(copyBtn);
+    await tester.pump();
+
+    expect(copiedText, expectedId);
+    expect(find.descendant(of: copyBtn, matching: find.byIcon(Icons.check)), findsOneWidget);
+    expect(find.text('ID sinkronisasi disalin.'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1600));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: copyBtn, matching: find.byIcon(Icons.copy_outlined)), findsOneWidget);
   });
 
   testWidgets('id tidak dikenal menampilkan pesan, bukan crash', (tester) async {

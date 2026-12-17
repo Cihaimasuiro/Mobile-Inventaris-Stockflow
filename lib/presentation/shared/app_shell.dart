@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 
 /// Kerangka dengan navigasi bawah mockup: Beranda | Scan (tombol tengah) | Riwayat.
 /// Scan membuka layar penuh di atas shell, bukan tab.
@@ -89,44 +90,47 @@ class _ScanBarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Scan barcode',
-      child: InkWell(
-        key: const Key('nav-scan'),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.22),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+    return TactileTap(
+      pressedScale: 0.94,
+      child: Semantics(
+        button: true,
+        label: 'Scan barcode',
+        child: InkWell(
+          key: const Key('nav-scan'),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.22),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.qr_code_scanner, color: AppColors.white, size: 22),
                   ),
-                  child: const Icon(Icons.qr_code_scanner, color: AppColors.white, size: 22),
-                ),
-                const SizedBox(height: 3),
-                const Text(
-                  'Scan',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppColors.primaryText, fontSize: 11, fontWeight: FontWeight.w700),
-                ),
-              ],
+                  const SizedBox(height: 3),
+                  const Text(
+                    'Scan',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: AppColors.primaryText, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -168,13 +172,21 @@ class _BarItem extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                  duration: AppMotion.duration(context, AppMotion.micro),
+                  curve: AppMotion.easeOut,
                   width: selected ? 24 : 0,
                   height: 3,
                   margin: const EdgeInsets.only(bottom: 4),
                   decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(999)),
                 ),
-                Icon(selected ? activeIcon : icon, color: color, size: 22),
+                AnimatedSwitcher(
+                  duration: AppMotion.duration(context, AppMotion.micro),
+                  transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: Tween<double>(begin: 0.88, end: 1.0).animate(animation),
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
+                  child: Icon(selected ? activeIcon : icon, key: ValueKey(selected), color: color, size: 22),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   label,

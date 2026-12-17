@@ -12,6 +12,7 @@ import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
+import 'package:stokflow/presentation/shared/motion.dart';
 import 'package:stokflow/presentation/shared/status_chip.dart';
 
 /// Layar 08: Detail Transaksi (FR-17, FR-21). Gaya struk editorial bersih dengan status sinkronisasi
@@ -65,7 +66,7 @@ class TransactionDetailScreen extends ConsumerWidget {
                 ),
                 child: OutlinedButton(
                   key: const Key('detail-back'),
-                  onPressed: onBack,
+                  onPressed: () => context.go(AppRoutes.history),
                   child: const Text('Kembali ke Riwayat'),
                 ),
               ),
@@ -137,7 +138,17 @@ class _DetailBody extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (t.syncStatus != SyncStatus.synced) ...[_SyncAlertCard(transaction: t), const SizedBox(height: 16)],
+              AnimatedSize(
+                duration: AppMotion.duration(context, AppMotion.control),
+                curve: AppMotion.easeOut,
+                alignment: Alignment.topCenter,
+                child: t.syncStatus != SyncStatus.synced
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _SyncAlertCard(transaction: t),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               Padding(
                 padding: const EdgeInsets.only(left: 4, bottom: 8),
                 child: Text(
@@ -387,9 +398,9 @@ class _SyncIdRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 88, maxWidth: 112),
@@ -406,6 +417,12 @@ class _SyncIdRow extends StatelessWidget {
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
+          ),
+          CopyableIconButton(
+            key: const Key('detail-copy-sync-id'),
+            value: id,
+            tooltip: 'Salin ID sinkronisasi',
+            copiedMessage: 'ID sinkronisasi disalin.',
           ),
         ],
       ),
