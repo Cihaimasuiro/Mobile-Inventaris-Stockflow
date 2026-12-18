@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
+import 'package:stokflow/core/observability/error_reporter.dart';
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/core/utils/uuid_generator.dart';
 import 'package:stokflow/data/datasources/local/daos/transaction_dao.dart';
@@ -34,12 +35,14 @@ class SyncEngine {
     this.pullOverlap = const Duration(seconds: 60),
     this.maxPullPages = 1000,
     this._ids = const UuidV4Generator(),
+    this._errorReporter,
   });
 
   final AppDatabase _db;
   final SyncRemote _remote;
   final AuthSession _session;
   final IdGenerator _ids;
+  final ErrorReporter? _errorReporter;
   final int productBatchSize;
   final int transactionBatchSize;
   final Duration pullOverlap;
@@ -53,13 +56,18 @@ class SyncEngine {
       await _pushTransactions();
       await _pullAll();
       return const SyncOutcome();
-    } on UnauthorizedException {
+    } on UnauthorizedException catch (e, st) {
+      _errorReporter?.record(source: ErrorSource.sync, error: e, stackTrace: st, context: 'sync_auth_required');
       return const SyncOutcome(issue: SyncIssue.authRequired);
-    } on BusinessInactiveException {
+    } on BusinessInactiveException catch (e, st) {
+      _errorReporter?.record(source: ErrorSource.sync, error: e, stackTrace: st, context: 'sync_business_inactive');
       await _db.businessDao.setStatus(_businessId, BusinessStatus.inactive);
       return const SyncOutcome(issue: SyncIssue.businessInactive);
     } on NetworkException {
       return const SyncOutcome(offline: true);
+    } on Object catch (e, st) {
+      _errorReporter?.record(source: ErrorSource.sync, error: e, stackTrace: st, context: 'sync_unexpected');
+      rethrow;
     }
   }
 
@@ -85,6 +93,7 @@ class SyncEngine {
               id: r.id,
               skuBarcode: r.skuBarcode,
               name: r.name,
+              category: r.category,
               unit: r.unit,
               costPrice: r.costPrice,
               sellingPrice: r.sellingPrice,

@@ -32,6 +32,7 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   final _name = TextEditingController();
+  final _category = TextEditingController();
   final _barcode = TextEditingController();
   final _costPrice = TextEditingController();
   final _sellingPrice = TextEditingController();
@@ -54,7 +55,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _barcode, _costPrice, _sellingPrice]) {
+    for (final c in [_name, _category, _barcode, _costPrice, _sellingPrice]) {
       c.dispose();
     }
     super.dispose();
@@ -64,6 +65,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     if (_initialized) return;
     _initialized = true;
     _name.text = product.name;
+    _category.text = product.category ?? '';
     _barcode.text = product.skuBarcode ?? '';
     _unit = product.unit;
     _costPrice.text = product.costPrice > 0 ? formatRupiahInput(product.costPrice) : '';
@@ -111,6 +113,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
       sellingPrice: parsedSell ?? 0,
       costPrice: parsedCost ?? 0,
       skuBarcode: _barcode.text,
+      category: _category.text,
     );
 
     final errors = validateProductInput(input);
@@ -312,155 +315,225 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           }
 
           _initFromProduct(product);
+          final session = ref.watch(sessionProvider).value;
+          final canManage = session?.canManageProducts ?? true;
+          final canViewCost = session?.canViewCostPrice ?? true;
           final isArchived = product.status == ProductStatus.archived;
-          final editable = !isArchived && !_submitting;
+          final editable = canManage && !isArchived && !_submitting;
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: [
-              _ProductSummaryCard(product: product),
-              if (product.syncStatus == SyncStatus.failed) ...[
-                const SizedBox(height: 12),
-                _ProductSyncErrorCard(errorCode: product.syncErrorCode, onRetry: _retryFailedSync),
-              ],
-              if (isArchived) ...[
-                const SizedBox(height: 12),
-                Container(
-                  key: const Key('product-archived-notice'),
-                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.pendingTint,
-                    borderRadius: BorderRadius.circular(kRadius),
-                    border: Border.all(color: AppColors.pending.withValues(alpha: 0.35)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.inventory_2_outlined, color: AppColors.pendingText, size: 18),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text(
-                          'Produk sudah diarsipkan (hanya baca).',
-                          style: TextStyle(color: AppColors.pendingText, fontSize: 13, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      TextButton(
-                        key: const Key('product-unarchive'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primaryText,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
-                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                        ),
-                        onPressed: _submitting ? null : () => _confirmAndUnarchive(product),
-                        child: const Text('Aktifkan'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (_formError != null) ...[
-                const SizedBox(height: 12),
-                FormErrorBanner(key: const Key('product-form-error'), message: _formError!),
-              ],
-              const SizedBox(height: 18),
-              ProductTextField(
-                fieldKey: const Key('product-name'),
-                label: 'Nama Produk *',
-                controller: _name,
-                error: _fieldErrors['name'],
-                enabled: editable,
-                textInputAction: TextInputAction.next,
-                onChanged: (_) => _clearFieldError('name'),
-              ),
-              const SizedBox(height: 16),
-              ProductBarcodeField(
-                label: 'Kode Barcode / SKU',
-                controller: _barcode,
-                error: _fieldErrors['skuBarcode'],
-                enabled: editable,
-                onScan: _scanBarcode,
-                onChanged: (_) => _clearFieldError('skuBarcode'),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: ProductUnitDropdown(
-                      label: 'Satuan',
-                      value: _unit,
-                      error: _fieldErrors['unit'],
-                      enabled: editable,
-                      onChanged: (value) {
-                        if (value == null) return;
-                        setState(() {
-                          _unit = value;
-                          _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('unit');
-                          _formError = null;
-                        });
-                      },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ProductSummaryCard(product: product),
+                if (!canManage) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const Key('product-staff-readonly-notice'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceAlt,
+                      borderRadius: BorderRadius.circular(kRadius),
+                      border: Border.all(color: AppColors.line),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ProductTextField(
-                      fieldKey: const Key('product-cost-price'),
-                      label: 'Harga Modal',
-                      controller: _costPrice,
-                      hint: '0',
-                      prefixText: 'Rp ',
-                      error: _fieldErrors['costPrice'],
-                      enabled: editable,
-                      keyboardType: TextInputType.number,
-                      textInputAction: TextInputAction.next,
-                      inputFormatters: const [RupiahInputFormatter()],
-                      onChanged: (_) => _clearFieldError('costPrice'),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.lock_outline, color: AppColors.muted, size: 17),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Mode Staf (hanya baca). Perubahan produk & harga modal khusus Pemilik.',
+                            style: TextStyle(color: AppColors.inkSoft, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 16),
-              ProductTextField(
-                fieldKey: const Key('product-selling-price'),
-                label: 'Harga Jual *',
-                controller: _sellingPrice,
-                hint: '0',
-                prefixText: 'Rp ',
-                error: _fieldErrors['sellingPrice'],
-                enabled: editable,
-                boldValue: true,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                inputFormatters: const [RupiahInputFormatter()],
-                onChanged: (_) => _clearFieldError('sellingPrice'),
-                onSubmitted: editable ? (_) => _update() : null,
-              ),
-              const SizedBox(height: 24),
-              const Divider(height: 1, color: AppColors.line),
-              const SizedBox(height: 16),
-              FilledButton(
-                key: const Key('product-update'),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                onPressed: editable ? _update : null,
-                child: MorphingButtonContent(loading: _submitting, label: 'Simpan Perubahan'),
-              ),
-              const SizedBox(height: 8),
-              Center(
-                child: TextButton(
-                  key: const Key('product-archive'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.error,
-                    disabledForegroundColor: AppColors.subtle,
-                    minimumSize: const Size(double.infinity, kControlHeight),
-                    textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                if (product.syncStatus == SyncStatus.failed) ...[
+                  const SizedBox(height: 10),
+                  _ProductSyncErrorCard(errorCode: product.syncErrorCode, onRetry: _retryFailedSync),
+                ],
+                if (isArchived) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const Key('product-archived-notice'),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.pendingTint,
+                      borderRadius: BorderRadius.circular(kRadius),
+                      border: Border.all(color: AppColors.pending.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.inventory_2_outlined, color: AppColors.pendingText, size: 18),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Produk sudah diarsipkan (hanya baca).',
+                            style: TextStyle(color: AppColors.pendingText, fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (canManage) ...[
+                          const SizedBox(width: 6),
+                          TextButton(
+                            key: const Key('product-unarchive'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.primaryText,
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                              textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                            ),
+                            onPressed: _submitting ? null : () => _confirmAndUnarchive(product),
+                            child: const Text('Aktifkan'),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                  onPressed: editable ? () => _confirmAndArchive(product) : null,
-                  child: const Text('Arsipkan Produk'),
+                ],
+                if (_formError != null) ...[
+                  const SizedBox(height: 10),
+                  FormErrorBanner(key: const Key('product-form-error'), message: _formError!),
+                ],
+                const SizedBox(height: 14),
+                ProductTextField(
+                  fieldKey: const Key('product-name'),
+                  label: 'Nama Produk *',
+                  controller: _name,
+                  error: _fieldErrors['name'],
+                  enabled: editable,
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => _clearFieldError('name'),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                ProductBarcodeField(
+                  label: 'Kode Barcode / SKU',
+                  controller: _barcode,
+                  error: _fieldErrors['skuBarcode'],
+                  enabled: editable,
+                  onScan: _scanBarcode,
+                  onChanged: (_) => _clearFieldError('skuBarcode'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: ProductUnitDropdown(
+                        label: 'Satuan',
+                        value: _unit,
+                        error: _fieldErrors['unit'],
+                        enabled: editable,
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(() {
+                            _unit = value;
+                            _fieldErrors = Map<String, String>.of(_fieldErrors)..remove('unit');
+                            _formError = null;
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 6,
+                      child: ProductCategoryField(
+                        label: 'Kategori (Opsional)',
+                        controller: _category,
+                        error: _fieldErrors['category'],
+                        enabled: editable,
+                        onChanged: (_) => setState(() => _clearFieldError('category')),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (canViewCost)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: ProductTextField(
+                          fieldKey: const Key('product-cost-price'),
+                          label: 'Harga Modal',
+                          controller: _costPrice,
+                          hint: '0',
+                          prefixText: 'Rp ',
+                          error: _fieldErrors['costPrice'],
+                          enabled: editable,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.next,
+                          inputFormatters: const [RupiahInputFormatter()],
+                          onChanged: (_) => _clearFieldError('costPrice'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ProductTextField(
+                          fieldKey: const Key('product-selling-price'),
+                          label: 'Harga Jual *',
+                          controller: _sellingPrice,
+                          hint: '0',
+                          prefixText: 'Rp ',
+                          error: _fieldErrors['sellingPrice'],
+                          enabled: editable,
+                          boldValue: true,
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          inputFormatters: const [RupiahInputFormatter()],
+                          onChanged: (_) => _clearFieldError('sellingPrice'),
+                          onSubmitted: editable ? (_) => _update() : null,
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  ProductTextField(
+                    fieldKey: const Key('product-selling-price'),
+                    label: 'Harga Jual *',
+                    controller: _sellingPrice,
+                    hint: '0',
+                    prefixText: 'Rp ',
+                    error: _fieldErrors['sellingPrice'],
+                    enabled: editable,
+                    boldValue: true,
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
+                    inputFormatters: const [RupiahInputFormatter()],
+                    onChanged: (_) => _clearFieldError('sellingPrice'),
+                    onSubmitted: editable ? (_) => _update() : null,
+                  ),
+                if (canManage) ...[
+                  const SizedBox(height: 16),
+                  const Divider(height: 1, color: AppColors.line),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    key: const Key('product-update'),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    onPressed: editable ? _update : null,
+                    child: MorphingButtonContent(loading: _submitting, label: 'Simpan Perubahan'),
+                  ),
+                  const SizedBox(height: 6),
+                  Center(
+                    child: TextButton(
+                      key: const Key('product-archive'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        disabledForegroundColor: AppColors.subtle,
+                        minimumSize: const Size(double.infinity, kControlHeight),
+                        textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                      ),
+                      onPressed: editable ? () => _confirmAndArchive(product) : null,
+                      child: const Text('Arsipkan Produk'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           );
         },
       ),

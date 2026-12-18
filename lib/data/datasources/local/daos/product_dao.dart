@@ -11,10 +11,28 @@ part 'product_dao.g.dart';
 class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
   ProductDao(super.attachedDatabase);
 
-  /// Pencarian case-insensitive di nama ATAU barcode, urut nama A-Z (NOCASE).
-  Stream<List<ProductRow>> watchList(String businessId, {String query = '', bool includeArchived = false}) {
+  /// Pencarian case-insensitive di nama ATAU barcode, filter kategori & stok, urut nama A-Z (NOCASE).
+  Stream<List<ProductRow>> watchList(
+    String businessId, {
+    String query = '',
+    bool includeArchived = false,
+    String? category,
+    ProductStockFilter stockFilter = ProductStockFilter.all,
+  }) {
     final q = select(products)..where((p) => p.businessId.equals(businessId));
     if (!includeArchived) q.where((p) => p.status.equalsValue(ProductStatus.active));
+    final trimmedCategory = category?.trim();
+    if (trimmedCategory != null && trimmedCategory.isNotEmpty) {
+      q.where((p) => p.category.lower().equals(trimmedCategory.toLowerCase()));
+    }
+    switch (stockFilter) {
+      case ProductStockFilter.all:
+        break;
+      case ProductStockFilter.inStock:
+        q.where((p) => p.currentStock.isBiggerThanValue(0));
+      case ProductStockFilter.outOfStock:
+        q.where((p) => p.currentStock.equals(0));
+    }
     final term = query.trim().toLowerCase();
     if (term.isNotEmpty) {
       final escaped = term.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
@@ -25,6 +43,20 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
     }
     q.orderBy([(p) => OrderingTerm(expression: p.name.collate(Collate.noCase))]);
     return q.watch();
+  }
+
+  /// Kategori unik produk aktif bisnis ini, urut A-Z (case-insensitive).
+  Stream<List<String>> watchCategories(String businessId) {
+    final q = selectOnly(products, distinct: true)
+      ..addColumns([products.category])
+      ..where(
+        products.businessId.equals(businessId) &
+            products.status.equalsValue(ProductStatus.active) &
+            products.category.isNotNull() &
+            products.category.equals('').not(),
+      )
+      ..orderBy([OrderingTerm(expression: products.category.collate(Collate.noCase))]);
+    return q.watch().map((rows) => [for (final r in rows) ?r.read(products.category)]);
   }
 
   Stream<ProductRow?> watchById(String businessId, String id) =>

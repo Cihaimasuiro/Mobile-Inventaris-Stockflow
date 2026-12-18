@@ -25,9 +25,23 @@ class DriftProductRepository implements ProductRepository {
   String get _businessId => _session.businessId;
 
   @override
-  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) => _db.productDao
-      .watchList(_businessId, query: query, includeArchived: includeArchived)
+  Stream<List<Product>> watchProducts({
+    String query = '',
+    bool includeArchived = false,
+    String? category,
+    ProductStockFilter stockFilter = ProductStockFilter.all,
+  }) => _db.productDao
+      .watchList(
+        _businessId,
+        query: query,
+        includeArchived: includeArchived,
+        category: category,
+        stockFilter: stockFilter,
+      )
       .map((rows) => rows.map(productFromRow).toList());
+
+  @override
+  Stream<List<String>> watchCategories() => _db.productDao.watchCategories(_businessId);
 
   @override
   Stream<Product?> watchProduct(String id) =>
@@ -41,33 +55,67 @@ class DriftProductRepository implements ProductRepository {
     return row == null ? null : productFromRow(row);
   }
 
+  void _requireManagePermission() {
+    if (!_session.canManageProducts) throw const ForbiddenException();
+  }
+
+  Future<void> _recordAudit({
+    required AuditAction action,
+    required String productId,
+    required String summary,
+    required DateTime at,
+  }) => _db.auditLogDao.insertRow(
+    AuditLogsCompanion.insert(
+      id: _ids.newId(),
+      businessId: _businessId,
+      actorId: _session.userId,
+      actorName: _session.userName,
+      actorRole: _session.role,
+      action: action,
+      entityType: 'PRODUCT',
+      entityId: productId,
+      summary: summary,
+      createdAt: at,
+    ),
+  );
+
   @override
   Future<Product> create(ProductInput input, {int initialStock = 0}) {
     return _db.transaction(() async {
+      _requireManagePermission();
       await requireActiveBusiness(_db, _businessId);
       final errors = validateProductInput(input, initialStock: initialStock);
       if (errors.isNotEmpty) throw ValidationException(errors);
       final barcode = normalizeBarcode(input.skuBarcode);
+      final category = normalizeCategory(input.category);
       if (barcode != null && await _db.productDao.isBarcodeTaken(_businessId, barcode)) {
         throw DuplicateBarcodeException(barcode);
       }
       final now = clock.now().toUtc();
       final id = _ids.newId();
+      final trimmedName = input.name.trim();
       await _db.productDao.insertRow(
         ProductsCompanion.insert(
           id: id,
           businessId: _businessId,
-          name: input.name.trim(),
+          name: trimmedName,
           unit: input.unit.trim(),
           status: ProductStatus.active,
           syncStatus: SyncStatus.pending,
           createdAt: now,
           updatedAt: now,
           skuBarcode: Value(barcode),
+          category: Value(category),
           costPrice: Value(input.costPrice),
           sellingPrice: Value(input.sellingPrice),
           currentStock: Value(initialStock),
         ),
+      );
+      await _recordAudit(
+        action: AuditAction.productCreated,
+        productId: id,
+        summary: 'Tambah produk "$trimmedName" (stok awal $initialStock ${input.unit.trim()})',
+        at: now,
       );
       return productFromRow((await _db.productDao.getById(_businessId, id))!);
     });
@@ -76,6 +124,7 @@ class DriftProductRepository implements ProductRepository {
   @override
   Future<Product> update(String id, ProductInput input) {
     return _db.transaction(() async {
+      _requireManagePermission();
       await requireActiveBusiness(_db, _businessId);
       final existing =
           await _db.productDao.getById(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
@@ -83,24 +132,34 @@ class DriftProductRepository implements ProductRepository {
       final errors = validateProductInput(input);
       if (errors.isNotEmpty) throw ValidationException(errors);
       final barcode = normalizeBarcode(input.skuBarcode);
+      final category = normalizeCategory(input.category);
       if (barcode != null && await _db.productDao.isBarcodeTaken(_businessId, barcode, exceptId: id)) {
         throw DuplicateBarcodeException(barcode);
       }
 
+      final now = clock.now().toUtc();
+      final trimmedName = input.name.trim();
       // Stok sengaja tidak ikut: stok hanya berubah lewat transaksi.
       await _db.productDao.updateRow(
         _businessId,
         id,
         ProductsCompanion(
-          name: Value(input.name.trim()),
+          name: Value(trimmedName),
           unit: Value(input.unit.trim()),
+          category: Value(category),
           costPrice: Value(input.costPrice),
           sellingPrice: Value(input.sellingPrice),
           skuBarcode: Value(barcode),
           syncStatus: const Value(SyncStatus.pending),
           syncErrorCode: const Value(null),
-          updatedAt: Value(clock.now().toUtc()),
+          updatedAt: Value(now),
         ),
+      );
+      await _recordAudit(
+        action: AuditAction.productUpdated,
+        productId: id,
+        summary: 'Perbarui produk "$trimmedName"',
+        at: now,
       );
       return productFromRow((await _db.productDao.getById(_businessId, id))!);
     });
@@ -109,10 +168,12 @@ class DriftProductRepository implements ProductRepository {
   @override
   Future<void> archive(String id) {
     return _db.transaction(() async {
+      _requireManagePermission();
       await requireActiveBusiness(_db, _businessId);
       final existing = await _db.productDao.getById(_businessId, id);
       if (existing == null) throw const NotFoundException('Produk tidak ditemukan.');
       if (existing.status == ProductStatus.archived) return;
+      final now = clock.now().toUtc();
       await _db.productDao.updateRow(
         _businessId,
         id,
@@ -120,8 +181,14 @@ class DriftProductRepository implements ProductRepository {
           status: const Value(ProductStatus.archived),
           syncStatus: const Value(SyncStatus.pending),
           syncErrorCode: const Value(null),
-          updatedAt: Value(clock.now().toUtc()),
+          updatedAt: Value(now),
         ),
+      );
+      await _recordAudit(
+        action: AuditAction.productArchived,
+        productId: id,
+        summary: 'Arsipkan produk "${existing.name}"',
+        at: now,
       );
     });
   }
@@ -129,6 +196,7 @@ class DriftProductRepository implements ProductRepository {
   @override
   Future<Product> unarchive(String id) {
     return _db.transaction(() async {
+      _requireManagePermission();
       await requireActiveBusiness(_db, _businessId);
       final existing =
           await _db.productDao.getById(_businessId, id) ?? (throw const NotFoundException('Produk tidak ditemukan.'));
@@ -137,6 +205,7 @@ class DriftProductRepository implements ProductRepository {
       if (barcode != null && await _db.productDao.isBarcodeTaken(_businessId, barcode, exceptId: id)) {
         throw DuplicateBarcodeException(barcode);
       }
+      final now = clock.now().toUtc();
       await _db.productDao.updateRow(
         _businessId,
         id,
@@ -144,8 +213,14 @@ class DriftProductRepository implements ProductRepository {
           status: const Value(ProductStatus.active),
           syncStatus: const Value(SyncStatus.pending),
           syncErrorCode: const Value(null),
-          updatedAt: Value(clock.now().toUtc()),
+          updatedAt: Value(now),
         ),
+      );
+      await _recordAudit(
+        action: AuditAction.productUnarchived,
+        productId: id,
+        summary: 'Aktifkan kembali produk "${existing.name}"',
+        at: now,
       );
       return productFromRow((await _db.productDao.getById(_businessId, id))!);
     });

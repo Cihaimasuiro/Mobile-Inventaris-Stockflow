@@ -9,11 +9,13 @@ import 'businesses.dart';
 @TableIndex(name: 'ix_products_list', columns: {#businessId, #status, #name})
 @TableIndex(name: 'ix_products_barcode', columns: {#businessId, #skuBarcode})
 @TableIndex(name: 'ix_products_sync', columns: {#businessId, #syncStatus})
+@TableIndex(name: 'ix_products_category', columns: {#businessId, #category})
 class Products extends Table {
   TextColumn get id => text()();
   TextColumn get businessId => text().references(Businesses, #id)();
   TextColumn get skuBarcode => text().nullable()();
   TextColumn get name => text()();
+  TextColumn get category => text().nullable()();
   TextColumn get unit => text()();
   // ignore: recursive_getters
   IntColumn get costPrice => integer().withDefault(const Constant(0)).check(costPrice.isBiggerOrEqualValue(0))();

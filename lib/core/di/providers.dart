@@ -1,12 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
+import '../../domain/entities/enums.dart';
 import '../../domain/entities/sync_summary.dart';
+import '../../domain/repositories/audit_log_repository.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/product_repository.dart';
 import '../../domain/repositories/sync_repository.dart';
 import '../../domain/repositories/transaction_repository.dart';
+import '../observability/error_reporter.dart';
 import '../update/app_update_checker.dart';
+import '../utils/report_sharer.dart';
 
 /// Provider ABSTRAK. Implementasinya diisi lewat `ProviderScope(overrides: ...)` di
 /// `main.dart` (asli) atau `dev/main_fake.dart` (fake). Layer presentation hanya
@@ -20,6 +25,30 @@ final transactionRepositoryProvider = Provider<TransactionRepository>(
   (ref) => _notWired('transactionRepositoryProvider'),
 );
 final syncRepositoryProvider = Provider<SyncRepository>((ref) => _notWired('syncRepositoryProvider'));
+
+/// Fallback aman bila tes widget terisolasi belum meng-override auditLogRepositoryProvider.
+class _NoopAuditLogRepository implements AuditLogRepository {
+  const _NoopAuditLogRepository();
+
+  @override
+  Stream<List<AuditLog>> watchLogs({AuditAction? action, int limit = 100}) => Stream.value(const []);
+
+  @override
+  Future<void> record({
+    required AuditAction action,
+    required String entityType,
+    required String entityId,
+    required String summary,
+  }) async {}
+}
+
+final auditLogRepositoryProvider = Provider<AuditLogRepository>((ref) => const _NoopAuditLogRepository());
+
+/// Pencatat crash & error ter-sanitasi (zero JWT/PII).
+final errorReporterProvider = Provider<ErrorReporter>((ref) => ErrorReporter());
+
+/// Pembagi file CSV ke aplikasi eksternal (WhatsApp/Excel/Drive).
+final reportSharerProvider = Provider<ReportSharer>((ref) => const SharePlusReportSharer());
 
 /// Sesi aktif (`null` = belum login). Repository asli dibuat per sesi dari nilai ini.
 final sessionProvider = StreamProvider<AuthSession?>((ref) => ref.watch(authRepositoryProvider).watchSession());

@@ -85,11 +85,12 @@ class DriftTransactionRepository implements TransactionRepository {
       );
       final transactionId = _ids.newId();
 
+      final txNumber = formatTransactionNumber(_session.businessCode, year, seq);
       await _db.transactionDao.insertHeader(
         StockTransactionsCompanion.insert(
           id: transactionId,
           businessId: _businessId,
-          transactionNumber: formatTransactionNumber(_session.businessCode, year, seq),
+          transactionNumber: txNumber,
           type: input.type,
           createdBy: _session.userId,
           transactionAt: at,
@@ -101,7 +102,9 @@ class DriftTransactionRepository implements TransactionRepository {
       );
 
       final sign = input.type == TransactionType.stockIn ? 1 : -1;
+      var totalQty = 0;
       for (final (item, product) in lines) {
+        totalQty += item.quantity;
         await _db.transactionDao.insertItem(
           StockTransactionItemsCompanion.insert(
             id: _ids.newId(),
@@ -115,6 +118,24 @@ class DriftTransactionRepository implements TransactionRepository {
         );
         await _db.productDao.addStock(_businessId, product.id, sign * item.quantity);
       }
+
+      final isStockIn = input.type == TransactionType.stockIn;
+      await _db.auditLogDao.insertRow(
+        AuditLogsCompanion.insert(
+          id: _ids.newId(),
+          businessId: _businessId,
+          actorId: _session.userId,
+          actorName: _session.userName,
+          actorRole: _session.role,
+          action: isStockIn ? AuditAction.stockIn : AuditAction.stockOut,
+          entityType: 'TRANSACTION',
+          entityId: transactionId,
+          summary:
+              '${isStockIn ? 'Barang Masuk' : 'Barang Keluar'} #$txNumber '
+              '(${lines.length} produk, ${isStockIn ? '+' : '-'}$totalQty unit)',
+          createdAt: now,
+        ),
+      );
 
       return transactionFromView((await _db.transactionDao.getView(_businessId, transactionId))!);
     });

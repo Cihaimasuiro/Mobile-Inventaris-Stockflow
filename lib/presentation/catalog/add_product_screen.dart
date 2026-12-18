@@ -28,6 +28,7 @@ class AddProductScreen extends ConsumerStatefulWidget {
 class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   late final TextEditingController _barcode;
   final _name = TextEditingController();
+  final _category = TextEditingController();
   final _initialStock = TextEditingController();
   final _costPrice = TextEditingController();
   final _sellingPrice = TextEditingController();
@@ -45,7 +46,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
   @override
   void dispose() {
-    for (final c in [_barcode, _name, _initialStock, _costPrice, _sellingPrice]) {
+    for (final c in [_barcode, _name, _category, _initialStock, _costPrice, _sellingPrice]) {
       c.dispose();
     }
     super.dispose();
@@ -83,6 +84,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
       sellingPrice: parsedSell ?? 0,
       costPrice: parsedCost ?? 0,
       skuBarcode: _barcode.text,
+      category: _category.text,
     );
 
     final errors = validateProductInput(input, initialStock: parsedStock ?? 0);
@@ -153,6 +155,28 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final session = ref.watch(sessionProvider).value;
+    if (session != null && !session.canManageProducts) {
+      return Scaffold(
+        backgroundColor: AppColors.canvas,
+        appBar: AppBar(
+          leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
+          title: const Text('Tambah Produk'),
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Penambahan master produk hanya dapat dilakukan oleh Pemilik (Owner).',
+              key: Key('add-product-restricted'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: AppColors.muted),
+            ),
+          ),
+        ),
+      );
+    }
+
     final enabled = !_submitting;
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -187,6 +211,14 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
             enabled: enabled,
             textInputAction: TextInputAction.next,
             onChanged: (_) => _clearFieldError('name'),
+          ),
+          const SizedBox(height: 16),
+          ProductCategoryField(
+            label: 'Kategori (Opsional)',
+            controller: _category,
+            error: _fieldErrors['category'],
+            enabled: enabled,
+            onChanged: (_) => setState(() => _clearFieldError('category')),
           ),
           const SizedBox(height: 16),
           Row(

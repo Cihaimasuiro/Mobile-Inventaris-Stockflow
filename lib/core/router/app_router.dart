@@ -5,6 +5,7 @@ import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/presentation/audit/audit_log_screen.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
 import 'package:stokflow/presentation/catalog/add_product_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
@@ -12,6 +13,7 @@ import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/history/history_screen.dart';
 import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
 import 'package:stokflow/presentation/profile/profile_screen.dart';
+import 'package:stokflow/presentation/reports/reports_screen.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
 import 'package:stokflow/presentation/shared/stokflow_logo.dart';
@@ -24,6 +26,8 @@ abstract final class AppRoutes {
   static const String home = '/home';
   static const String history = '/history';
   static const String profile = '/profile';
+  static const String reports = '/reports';
+  static const String auditLogs = '/audit-logs';
   static const String scan = '/scan';
   static const String newProduct = '/products/new';
   static const String newTransaction = '/transactions/new';
@@ -75,6 +79,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, state) => TransactionDetailScreen(transactionId: state.pathParameters['id']!),
       ),
       GoRoute(path: AppRoutes.profile, parentNavigatorKey: rootKey, builder: (_, _) => const ProfileScreen()),
+      GoRoute(path: AppRoutes.reports, parentNavigatorKey: rootKey, builder: (_, _) => const ReportsScreen()),
+      GoRoute(path: AppRoutes.auditLogs, parentNavigatorKey: rootKey, builder: (_, _) => const AuditLogScreen()),
       GoRoute(
         path: AppRoutes.scan,
         parentNavigatorKey: rootKey,

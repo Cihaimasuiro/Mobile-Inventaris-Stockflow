@@ -148,6 +148,8 @@ jobs:
     needs: verify-release
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      signed_with_release_key: ${{ steps.signing.outputs.signed_with_release_key }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
@@ -171,14 +173,20 @@ jobs:
         run: dart run build_runner build
 
       - name: Configure Android Release Signing (if secrets provided)
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           IS_PRERELEASE: ${{ needs.verify-release.outputs.is_prerelease }}
+          TAG: ${{ needs.verify-release.outputs.tag }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "ERROR: ANDROID_KEYSTORE_BASE64 disetel tetapi ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD kosong."
+              exit 1
+            fi
             echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
             cat <<EOF > android/key.properties
           storePassword=$KEYSTORE_PASSWORD
@@ -186,12 +194,14 @@ jobs:
           keyAlias=$KEY_ALIAS
           storeFile=upload-keystore.jks
           EOF
+            echo "signed_with_release_key=true" >> "$GITHUB_OUTPUT"
             echo "Android release signing configured from CI secrets."
           elif [ "$IS_PRERELEASE" = "false" ]; then
             echo "ERROR: Tag produksi stabil wajib menyediakan secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
             exit 1
           else
-            echo "Pre-release build: using debug signing fallback (no release keystore secrets set)."
+            echo "signed_with_release_key=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Android Release Keystore Missing::ANDROID_KEYSTORE_BASE64 tidak ditemukan di Repository Secrets untuk tag $TAG. APK akan memakai kunci debug sementara sehingga update in-place dari versi sebelumnya dapat gagal (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Pastikan 4 secret ANDROID_KEYSTORE_* dipasang di Repository Secrets (bukan Environment Secrets)."
           fi
 
       - name: Build Android APK (arm64-v8a)
@@ -327,6 +337,7 @@ jobs:
           TAG: ${{ needs.verify-release.outputs.tag }}
           IS_PRERELEASE: ${{ needs.verify-release.outputs.is_prerelease }}
           FLUTTER_TARGET: ${{ needs.verify-release.outputs.flutter_target }}
+          ANDROID_RELEASE_SIGNED: ${{ needs.build-android.outputs.signed_with_release_key }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           cat release-assets/SHA256SUMS-android.txt release-assets/SHA256SUMS-ios.txt > release-assets/SHA256SUMS.txt
@@ -342,6 +353,7 @@ jobs:
           prerelease = os.environ['IS_PRERELEASE'] == 'true'
           target = os.environ['FLUTTER_TARGET']
           repo = os.environ['GITHUB_REPOSITORY']
+          android_release_signed = os.environ.get('ANDROID_RELEASE_SIGNED') == 'true'
 
           with open('CHANGELOG.md', encoding='utf-8') as f:
               text = f.read()
@@ -354,6 +366,10 @@ jobs:
               out.write(body + '\n\n---\n')
               out.write(f'- **Build Entry Point:** `{target}`\n')
               out.write(f'- **Build Number:** `{build_number}`\n')
+              out.write(
+                  '- **Android Signing:** '
+                  + ('Release Keystore tetap (mendukung update in-place).\n' if android_release_signed else 'Debug fallback sementara (pasang Repository Secrets `ANDROID_KEYSTORE_*` untuk update in-place).\n')
+              )
               out.write('- **Metadata Update:** `version.json` dilampirkan untuk pemeriksaan update tanpa rate limit GitHub API.\n')
               out.write('- **Verifikasi Integritas:** bandingkan hash berkas menggunakan `SHA256SUMS.txt`.\n')
 
@@ -372,6 +388,8 @@ jobs:
 
           apk_name = f'StokFlow-{tag}-android-arm64.apk'
           ipa_name = f'StokFlow-{tag}-ios-unsigned.ipa'
+          android_meta = asset_meta(apk_name)
+          android_meta['signed_with_release_key'] = android_release_signed
           ios_meta = asset_meta(ipa_name)
           ios_meta['unsigned'] = True
 
@@ -386,7 +404,7 @@ jobs:
               'published_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
               'release_url': f'https://github.com/{repo}/releases/tag/{tag}',
               'notes_markdown': body,
-              'android': asset_meta(apk_name),
+              'android': android_meta,
               'ios': ios_meta,
           }
 

@@ -7,6 +7,7 @@ import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
@@ -27,6 +28,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   bool _showArchived = false;
+  String? _selectedCategory;
+  ProductStockFilter _stockFilter = ProductStockFilter.all;
 
   @override
   void dispose() {
@@ -37,6 +40,84 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _clearSearch() {
     _searchController.clear();
     setState(() => _query = '');
+  }
+
+  void _resetFilters() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _selectedCategory = null;
+      _stockFilter = ProductStockFilter.all;
+    });
+  }
+
+  Future<void> _openCategoryPicker(List<String> categories) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Filter Kategori Produk',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    ListTile(
+                      key: const Key('category-option-all'),
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      title: Text(
+                        'Semua Kategori',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: _selectedCategory == null ? FontWeight.w700 : FontWeight.w500,
+                          color: _selectedCategory == null ? AppColors.primaryText : AppColors.ink,
+                        ),
+                      ),
+                      trailing: _selectedCategory == null
+                          ? const Icon(Icons.check, size: 18, color: AppColors.primary)
+                          : null,
+                      onTap: () => Navigator.of(sheetContext).pop(''),
+                    ),
+                    for (final cat in categories)
+                      ListTile(
+                        key: Key('category-option-${cat.toLowerCase().replaceAll(' ', '-')}'),
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        title: Text(
+                          cat,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: _selectedCategory == cat ? FontWeight.w700 : FontWeight.w500,
+                            color: _selectedCategory == cat ? AppColors.primaryText : AppColors.ink,
+                          ),
+                        ),
+                        trailing: _selectedCategory == cat
+                            ? const Icon(Icons.check, size: 18, color: AppColors.primary)
+                            : null,
+                        onTap: () => Navigator.of(sheetContext).pop(cat),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _selectedCategory = chosen.isEmpty ? null : chosen);
   }
 
   Future<void> _triggerSync() async {
@@ -55,7 +136,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final session = ref.watch(sessionProvider).value;
     final syncSummary = ref.watch(syncSummaryProvider).value;
     final allProducts = ref.watch(productListProvider('')).value ?? const <Product>[];
-    final filteredProducts = ref.watch(productCatalogProvider((query: _query, includeArchived: _showArchived)));
+    final categories = ref.watch(productCategoriesProvider).value ?? const <String>[];
+    final filteredProducts = ref.watch(
+      filteredProductCatalogProvider((
+        query: _query,
+        includeArchived: _showArchived,
+        category: _selectedCategory,
+        stockFilter: _stockFilter,
+      )),
+    );
+
+    final canManageProducts = session?.canManageProducts ?? true;
+    final canExportReports = session?.canExportReports ?? true;
+    final hasExtraFilter = _selectedCategory != null || _stockFilter != ProductStockFilter.all;
 
     final productCount = allProducts.length;
     final totalUnits = allProducts.fold<int>(0, (sum, p) => sum + p.currentStock);
@@ -80,11 +173,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _QuickActionsBar(
             onStockIn: () => context.push('${AppRoutes.newTransaction}?type=STOCK_IN'),
             onStockOut: () => context.push('${AppRoutes.newTransaction}?type=STOCK_OUT'),
-            onAddProduct: () => context.push(AppRoutes.newProduct),
+            onAddProduct: canManageProducts ? () => context.push(AppRoutes.newProduct) : null,
+            onReports: canExportReports ? () => context.push(AppRoutes.reports) : null,
           ),
           const SyncStatusLine(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Row(
               children: [
                 const Expanded(
@@ -105,6 +199,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
             ),
           ),
+          if (allProducts.isNotEmpty || hasExtraFilter)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _CatalogFilterChips(
+                  stockFilter: _stockFilter,
+                  selectedCategory: _selectedCategory,
+                  hasCategories: categories.isNotEmpty || _selectedCategory != null,
+                  onStockFilterChanged: (next) => setState(() => _stockFilter = next),
+                  onCategoryTap: () => _openCategoryPicker(categories),
+                ),
+              ),
+            ),
           Expanded(
             child: filteredProducts.when(
               loading: () => const CatalogSkeletonList(),
@@ -113,6 +221,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (items.isEmpty) {
                   if (_query.trim().isNotEmpty) {
                     return _EmptySearchResult(query: _query.trim(), onReset: _clearSearch);
+                  }
+                  if (hasExtraFilter) {
+                    return _EmptyFilterResult(onReset: _resetFilters);
                   }
                   if (syncSummary != null && !syncSummary.initialPullDone) {
                     return _InitialPullState(
@@ -129,7 +240,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       slivers: [
                         SliverFillRemaining(
                           hasScrollBody: false,
-                          child: _EmptyCatalog(onAddProduct: () => context.push(AppRoutes.newProduct)),
+                          child: _EmptyCatalog(
+                            onAddProduct: canManageProducts ? () => context.push(AppRoutes.newProduct) : null,
+                          ),
                         ),
                       ],
                     ),
@@ -509,11 +622,12 @@ class _ArchivedToggle extends StatelessWidget {
 }
 
 class _QuickActionsBar extends StatelessWidget {
-  const _QuickActionsBar({required this.onStockIn, required this.onStockOut, required this.onAddProduct});
+  const _QuickActionsBar({required this.onStockIn, required this.onStockOut, this.onAddProduct, this.onReports});
 
   final VoidCallback onStockIn;
   final VoidCallback onStockOut;
-  final VoidCallback onAddProduct;
+  final VoidCallback? onAddProduct;
+  final VoidCallback? onReports;
 
   @override
   Widget build(BuildContext context) {
@@ -538,7 +652,7 @@ class _QuickActionsBar extends StatelessWidget {
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
             child: Row(
               children: [
                 Expanded(
@@ -559,15 +673,26 @@ class _QuickActionsBar extends StatelessWidget {
                     onTap: onStockOut,
                   ),
                 ),
-                Expanded(
-                  child: _QuickActionItem(
-                    key: const Key('quick-add-product'),
-                    icon: Icons.add,
-                    circleColor: AppColors.primaryDark,
-                    label: 'Produk',
-                    onTap: onAddProduct,
+                if (onAddProduct != null)
+                  Expanded(
+                    child: _QuickActionItem(
+                      key: const Key('quick-add-product'),
+                      icon: Icons.add,
+                      circleColor: AppColors.primaryDark,
+                      label: 'Produk',
+                      onTap: onAddProduct!,
+                    ),
                   ),
-                ),
+                if (onReports != null)
+                  Expanded(
+                    child: _QuickActionItem(
+                      key: const Key('quick-reports'),
+                      icon: Icons.assessment_outlined,
+                      circleColor: AppColors.inkSoft,
+                      label: 'Laporan',
+                      onTap: onReports!,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -605,7 +730,7 @@ class _QuickActionItem extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 66, minWidth: kMinTouchTarget),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -622,7 +747,7 @@ class _QuickActionItem extends StatelessWidget {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
                     ),
                   ],
                 ),
@@ -696,9 +821,9 @@ class _InitialPullState extends StatelessWidget {
 }
 
 class _EmptyCatalog extends StatelessWidget {
-  const _EmptyCatalog({required this.onAddProduct});
+  const _EmptyCatalog({this.onAddProduct});
 
-  final VoidCallback onAddProduct;
+  final VoidCallback? onAddProduct;
 
   @override
   Widget build(BuildContext context) {
@@ -717,17 +842,122 @@ class _EmptyCatalog extends StatelessWidget {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Tambahkan produk pertama untuk mulai mencatat stok masuk dan keluar.',
+            Text(
+              onAddProduct != null
+                  ? 'Tambahkan produk pertama untuk mulai mencatat stok masuk dan keluar.'
+                  : 'Minta Pemilik (Owner) menambahkan produk ke katalog terlebih dahulu.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.muted),
+              style: const TextStyle(fontSize: 13, color: AppColors.muted),
             ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('catalog-empty-add'),
-              onPressed: onAddProduct,
-              child: const Text('Tambah Produk'),
+            if (onAddProduct != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('catalog-empty-add'),
+                onPressed: onAddProduct,
+                child: const Text('Tambah Produk'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CatalogFilterChips extends StatelessWidget {
+  const _CatalogFilterChips({
+    required this.stockFilter,
+    required this.selectedCategory,
+    required this.hasCategories,
+    required this.onStockFilterChanged,
+    required this.onCategoryTap,
+  });
+
+  final ProductStockFilter stockFilter;
+  final String? selectedCategory;
+  final bool hasCategories;
+  final ValueChanged<ProductStockFilter> onStockFilterChanged;
+  final VoidCallback onCategoryTap;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget stockChip(Key key, String label, ProductStockFilter value) {
+      final selected = stockFilter == value;
+      return ChoiceChip(
+        key: key,
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: const VisualDensity(horizontal: -2, vertical: -4),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        selectedColor: AppColors.primary,
+        backgroundColor: AppColors.white,
+        side: BorderSide(color: selected ? AppColors.primary : AppColors.lineStrong),
+        shape: const StadiumBorder(),
+        labelStyle: TextStyle(
+          fontSize: 11.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected ? AppColors.white : AppColors.inkSoft,
+        ),
+        onSelected: (_) => onStockFilterChanged(value),
+      );
+    }
+
+    final catActive = selectedCategory != null;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        stockChip(const Key('catalog-stock-all'), 'Semua', ProductStockFilter.all),
+        stockChip(const Key('catalog-stock-in'), 'Tersedia', ProductStockFilter.inStock),
+        stockChip(const Key('catalog-stock-out'), 'Habis', ProductStockFilter.outOfStock),
+        if (hasCategories)
+          ActionChip(
+            key: const Key('catalog-category-filter'),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: const VisualDensity(horizontal: -2, vertical: -4),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            avatar: Icon(Icons.label_outline, size: 13, color: catActive ? AppColors.white : AppColors.inkSoft),
+            label: Text(selectedCategory ?? 'Kategori'),
+            onPressed: onCategoryTap,
+            backgroundColor: catActive ? AppColors.primary : AppColors.white,
+            side: BorderSide(color: catActive ? AppColors.primary : AppColors.lineStrong),
+            shape: const StadiumBorder(),
+            labelStyle: TextStyle(
+              fontSize: 11.5,
+              fontWeight: catActive ? FontWeight.w700 : FontWeight.w600,
+              color: catActive ? AppColors.white : AppColors.inkSoft,
             ),
+          ),
+      ],
+    );
+  }
+}
+
+class _EmptyFilterResult extends StatelessWidget {
+  const _EmptyFilterResult({required this.onReset});
+
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          key: const Key('catalog-filter-empty'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.filter_alt_off_outlined, size: 38, color: AppColors.subtle),
+            const SizedBox(height: 12),
+            const Text(
+              'Tidak ada produk yang cocok dengan filter',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink),
+            ),
+            const SizedBox(height: 10),
+            TextButton(key: const Key('catalog-filter-reset'), onPressed: onReset, child: const Text('Reset Filter')),
           ],
         ),
       ),

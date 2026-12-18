@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
@@ -125,11 +126,80 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  Future<void> _openDiagnosticsDialog() async {
+    final reporter = ref.read(errorReporterProvider);
+    final updateChecker = ref.read(appUpdateCheckerProvider);
+    final summaryText = reporter.formatDiagnosticSummary(
+      appVersion: updateChecker.currentVersion,
+      buildNumber: updateChecker.currentBuildNumber,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('diagnostics-dialog'),
+        title: const Text('Diagnostik Aplikasi'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Catatan error ter-sanitasi (bebas token JWT, password, email, maupun nomor HP) untuk keperluan UAT.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 10),
+              SelectableText(
+                summaryText,
+                key: const Key('diagnostics-summary-text'),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.ink,
+                  height: 1.35,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          if (reporter.count > 0)
+            TextButton(
+              key: const Key('diagnostics-clear'),
+              onPressed: () {
+                reporter.clear();
+                Navigator.of(dialogContext).pop();
+                if (mounted) setState(() {});
+              },
+              child: const Text('Bersihkan'),
+            ),
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Tutup')),
+          FilledButton(
+            key: const Key('diagnostics-copy'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: summaryText));
+              if (!dialogContext.mounted) return;
+              Navigator.of(dialogContext).pop();
+              if (!mounted) return;
+              ScaffoldMessenger.maybeOf(context)
+                ?..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(content: Text('Ringkasan diagnostik disalin.'), behavior: SnackBarBehavior.floating),
+                );
+            },
+            child: const Text('Salin'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sessionAsync = ref.watch(sessionProvider);
     final summary = ref.watch(syncSummaryProvider).value;
     final updateChecker = ref.watch(appUpdateCheckerProvider);
+    final errorReporter = ref.watch(errorReporterProvider);
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -190,13 +260,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         onSyncNow: () => _runSyncAction(() => ref.read(syncRepositoryProvider).syncNow()),
                         onRetryFailed: () => _runSyncAction(() => ref.read(syncRepositoryProvider).retryFailed()),
                       ),
+                      if (session.canExportReports || session.canViewAuditLogs) ...[
+                        const SizedBox(height: 24),
+                        const _SectionHeading('OPERASIONAL & LAPORAN'),
+                        const SizedBox(height: 8),
+                        _OperationsSection(
+                          onOpenReports: session.canExportReports ? () => context.push(AppRoutes.reports) : null,
+                          onOpenAuditLogs: session.canViewAuditLogs ? () => context.push(AppRoutes.auditLogs) : null,
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       const _SectionHeading('APLIKASI'),
                       const SizedBox(height: 8),
                       _AppUpdateSection(
                         versionLabel: 'v${updateChecker.currentVersion} (${updateChecker.currentBuildNumber})',
                         checking: _checkingUpdate,
+                        diagnosticsCount: errorReporter.count,
                         onCheckUpdate: _checkForUpdate,
+                        onOpenDiagnostics: _openDiagnosticsDialog,
                       ),
                       const SizedBox(height: 24),
                       const _SectionHeading('SESI AKUN'),
@@ -272,7 +353,7 @@ class _StoreIdentityCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Kode ${session.businessCode} · ${session.userName} (Owner)',
+                  'Kode ${session.businessCode} · ${session.userName} (${session.role.label})',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -480,12 +561,133 @@ class _SyncStatusSection extends StatelessWidget {
   }
 }
 
+class _OperationsSection extends StatelessWidget {
+  const _OperationsSection({this.onOpenReports, this.onOpenAuditLogs});
+
+  final VoidCallback? onOpenReports;
+  final VoidCallback? onOpenAuditLogs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('profile-operations-card'),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(kCardRadius),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (onOpenReports != null)
+            _ActionRow(
+              rowKey: const Key('profile-open-reports'),
+              icon: Icons.assessment_outlined,
+              label: 'Laporan & Nilai Aset',
+              subtitle: 'Ringkasan modal aset & ekspor CSV',
+              borderRadius: BorderRadius.vertical(
+                top: const Radius.circular(kCardRadius),
+                bottom: onOpenAuditLogs == null ? const Radius.circular(kCardRadius) : Radius.zero,
+              ),
+              onTap: onOpenReports!,
+            ),
+          if (onOpenReports != null && onOpenAuditLogs != null)
+            const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
+          if (onOpenAuditLogs != null)
+            _ActionRow(
+              rowKey: const Key('profile-open-audit'),
+              icon: Icons.history_outlined,
+              label: 'Jejak Audit Aktivitas',
+              subtitle: 'Riwayat perubahan produk & transaksi',
+              borderRadius: BorderRadius.vertical(
+                top: onOpenReports == null ? const Radius.circular(kCardRadius) : Radius.zero,
+                bottom: const Radius.circular(kCardRadius),
+              ),
+              onTap: onOpenAuditLogs!,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.rowKey,
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.borderRadius,
+    required this.onTap,
+  });
+
+  final Key rowKey;
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final BorderRadius borderRadius;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        key: rowKey,
+        borderRadius: borderRadius,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 54),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Row(
+              children: [
+                Icon(icon, size: 19, color: AppColors.primaryText),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, size: 19, color: AppColors.subtle),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AppUpdateSection extends StatelessWidget {
-  const _AppUpdateSection({required this.versionLabel, required this.checking, required this.onCheckUpdate});
+  const _AppUpdateSection({
+    required this.versionLabel,
+    required this.checking,
+    required this.diagnosticsCount,
+    required this.onCheckUpdate,
+    required this.onOpenDiagnostics,
+  });
 
   final String versionLabel;
   final bool checking;
+  final int diagnosticsCount;
   final VoidCallback onCheckUpdate;
+  final VoidCallback onOpenDiagnostics;
 
   @override
   Widget build(BuildContext context) {
@@ -508,7 +710,6 @@ class _AppUpdateSection extends StatelessWidget {
             type: MaterialType.transparency,
             child: InkWell(
               key: const Key('profile-check-update'),
-              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(kCardRadius)),
               onTap: checking ? null : onCheckUpdate,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 50),
@@ -534,6 +735,45 @@ class _AppUpdateSection extends StatelessWidget {
                         )
                       else
                         const Icon(Icons.chevron_right, size: 19, color: AppColors.subtle),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: const Key('profile-diagnostics'),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(kCardRadius)),
+              onTap: onOpenDiagnostics,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 50),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.monitor_heart_outlined, size: 19, color: AppColors.inkSoft),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Diagnostik Aplikasi',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink),
+                        ),
+                      ),
+                      Text(
+                        '$diagnosticsCount catatan',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.muted,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right, size: 19, color: AppColors.subtle),
                     ],
                   ),
                 ),

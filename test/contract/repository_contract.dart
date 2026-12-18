@@ -594,6 +594,74 @@ void runRepositoryContract(String name, HarnessFactory create) {
         // Barcode yang sama boleh dipakai di bisnis lain.
         await productsB.create(_input(name: 'Barang B', barcode: '999'));
       });
+
+      test('kategori produk & filter status stok bekerja identik di Drift dan InMemory', () async {
+        await products.create(
+          const ProductInput(name: 'Air Mineral', unit: 'pcs', sellingPrice: 4000, category: '  Minuman  '),
+          initialStock: 12,
+        );
+        await products.create(
+          const ProductInput(name: 'Teh Habis', unit: 'pcs', sellingPrice: 5000, category: 'Minuman'),
+          initialStock: 0,
+        );
+        await products.create(
+          const ProductInput(name: 'Beras 5kg', unit: 'pack', sellingPrice: 70000, category: 'Sembako'),
+          initialStock: 5,
+        );
+
+        expect(await products.watchCategories().first, ['Minuman', 'Sembako']);
+        expect((await products.watchProducts(category: 'minuman').first).map((p) => p.name), [
+          'Air Mineral',
+          'Teh Habis',
+        ]);
+        expect((await products.watchProducts(stockFilter: ProductStockFilter.inStock).first).map((p) => p.name), [
+          'Air Mineral',
+          'Beras 5kg',
+        ]);
+        expect((await products.watchProducts(stockFilter: ProductStockFilter.outOfStock).first).map((p) => p.name), [
+          'Teh Habis',
+        ]);
+        expect(
+          (await products.watchProducts(category: 'Minuman', stockFilter: ProductStockFilter.inStock).first).map(
+            (p) => p.name,
+          ),
+          ['Air Mineral'],
+        );
+      });
+
+      test('RBAC: peran STAFF ditolak mengelola master produk namun boleh mencatat transaksi stok', () async {
+        final prodId = await newProduct(stock: 10, barcode: 'STF-1');
+        const staffSession = AuthSession(
+          userId: 'staff-a',
+          userName: 'Rina Staf',
+          businessId: 'biz-a',
+          businessCode: 'TMJ01',
+          businessName: 'Toko Maju Jaya',
+          role: UserRole.staff,
+        );
+        final staffProducts = h.products(staffSession);
+        final staffTrx = h.transactions(staffSession);
+
+        // STAFF tidak boleh create, update, archive, maupun unarchive produk.
+        await expectLater(staffProducts.create(_input(name: 'Ilegal')), throwsA(isA<ForbiddenException>()));
+        await expectLater(
+          staffProducts.update(prodId, _input(name: 'Edit Ilegal')),
+          throwsA(isA<ForbiddenException>()),
+        );
+        await expectLater(staffProducts.archive(prodId), throwsA(isA<ForbiddenException>()));
+        await expectLater(staffProducts.unarchive(prodId), throwsA(isA<ForbiddenException>()));
+
+        // STAFF tetap boleh membaca katalog, scan barcode, dan mencatat transaksi stok.
+        expect((await staffProducts.findByBarcode('STF-1'))?.id, prodId);
+        final tx = await staffTrx.createTransaction(
+          NewTransaction(
+            type: TransactionType.stockOut,
+            items: [NewTransactionItem(productId: prodId, quantity: 3)],
+          ),
+        );
+        expect(tx.createdBy, 'staff-a');
+        expect(await stockOf(prodId), 7);
+      });
     });
   });
 }

@@ -11,6 +11,7 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/dev/fakes/fake_backend.dart';
 import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/repositories/product_repository.dart';
@@ -33,8 +34,20 @@ class _FailingBarcodeProductRepository implements ProductRepository {
   final Object _error;
 
   @override
-  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) =>
-      _inner.watchProducts(query: query, includeArchived: includeArchived);
+  Stream<List<Product>> watchProducts({
+    String query = '',
+    bool includeArchived = false,
+    String? category,
+    ProductStockFilter stockFilter = ProductStockFilter.all,
+  }) => _inner.watchProducts(
+    query: query,
+    includeArchived: includeArchived,
+    category: category,
+    stockFilter: stockFilter,
+  );
+
+  @override
+  Stream<List<String>> watchCategories() => _inner.watchCategories();
 
   @override
   Stream<Product?> watchProduct(String id) => _inner.watchProduct(id);

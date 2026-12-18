@@ -190,6 +190,7 @@ class HttpSyncRemote implements SyncRemote {
       businessId: _requireString(map, 'businessId', 'business_id'),
       skuBarcode: _readString(map, 'skuBarcode', 'sku_barcode'),
       name: _requireString(map, 'name'),
+      category: _readString(map, 'category', 'category_name', 'categoryName'),
       unit: _requireString(map, 'unit'),
       costPrice: _parseInt(map['costPrice'] ?? map['cost_price']),
       sellingPrice: _parseInt(map['sellingPrice'] ?? map['selling_price']),

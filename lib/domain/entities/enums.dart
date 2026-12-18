@@ -57,3 +57,46 @@ enum BusinessStatus {
 
 /// Masalah sinkronisasi yang perlu tindakan pengguna (bukan sekadar offline).
 enum SyncIssue { authRequired, businessInactive }
+
+/// Peran pengguna dalam satu bisnis (PRD Fase 2: OWNER vs STAFF).
+enum UserRole {
+  owner('OWNER', 'Owner'),
+  staff('STAFF', 'Staf'),
+  superAdmin('SUPER_ADMIN', 'Admin');
+
+  const UserRole(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static UserRole fromWire(String? value) {
+    if (value == null || value.isEmpty) return UserRole.owner;
+    final upper = value.trim().toUpperCase();
+    for (final role in values) {
+      if (role.wire == upper) return role;
+    }
+    return UserRole.owner;
+  }
+}
+
+/// Filter ketersediaan stok pada katalog produk (Fase 2).
+enum ProductStockFilter { all, inStock, outOfStock }
+
+/// Jenis aktivitas penting yang dicatat di jejak audit lokal (`audit_logs`).
+enum AuditAction {
+  productCreated('PRODUCT_CREATED', 'Tambah Produk'),
+  productUpdated('PRODUCT_UPDATED', 'Ubah Produk'),
+  productArchived('PRODUCT_ARCHIVED', 'Arsip Produk'),
+  productUnarchived('PRODUCT_UNARCHIVED', 'Aktifkan Produk'),
+  stockIn('STOCK_IN', 'Barang Masuk'),
+  stockOut('STOCK_OUT', 'Barang Keluar'),
+  reportExported('REPORT_EXPORTED', 'Ekspor Laporan');
+
+  const AuditAction(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static AuditAction fromWire(String value) => values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw ArgumentError.value(value, 'value', 'AuditAction tidak dikenal'),
+  );
+}

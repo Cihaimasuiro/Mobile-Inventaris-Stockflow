@@ -24,20 +24,67 @@ Future<void> seedDemoData(FakeBackend backend) async {
   final products = InMemoryProductRepository(backend, () => kDemoSession);
   final transactions = InMemoryTransactionRepository(backend, () => kDemoSession);
 
-  Future<String> product(String name, String unit, int cost, int sell, int stock, {String? barcode}) async {
+  Future<String> product(
+    String name,
+    String unit,
+    int cost,
+    int sell,
+    int stock, {
+    String? barcode,
+    String? category,
+  }) async {
     final p = await products.create(
-      ProductInput(name: name, unit: unit, costPrice: cost, sellingPrice: sell, skuBarcode: barcode),
+      ProductInput(
+        name: name,
+        unit: unit,
+        costPrice: cost,
+        sellingPrice: sell,
+        skuBarcode: barcode,
+        category: category,
+      ),
       initialStock: stock,
     );
     return p.id;
   }
 
-  final kopi = await product('Kopi Susu Gula Aren 250ml', 'pcs', 8500, 15000, 25, barcode: '8992753123456');
-  final minyak = await product('Minyak Goreng 1L', 'pcs', 14500, 17000, 40, barcode: '8999999000011');
-  final beras = await product('Beras Pandan Wangi 5kg', 'pack', 62000, 70000, 12, barcode: '8999999000028');
-  final gula = await product('Gula Pasir 1kg', 'kg', 15000, 18000, 30);
-  final mie = await product('Mie Instan Goreng', 'dus', 95000, 110000, 3, barcode: '8999999000035');
-  final lama = await product('Teh Botol Lama', 'pcs', 4000, 6000, 0);
+  final kopi = await product(
+    'Kopi Susu Gula Aren 250ml',
+    'pcs',
+    8500,
+    15000,
+    25,
+    barcode: '8992753123456',
+    category: 'Minuman',
+  );
+  final minyak = await product(
+    'Minyak Goreng 1L',
+    'pcs',
+    14500,
+    17000,
+    40,
+    barcode: '8999999000011',
+    category: 'Sembako',
+  );
+  final beras = await product(
+    'Beras Pandan Wangi 5kg',
+    'pack',
+    62000,
+    70000,
+    12,
+    barcode: '8999999000028',
+    category: 'Sembako',
+  );
+  final gula = await product('Gula Pasir 1kg', 'kg', 15000, 18000, 30, category: 'Sembako');
+  final mie = await product(
+    'Mie Instan Goreng',
+    'dus',
+    95000,
+    110000,
+    3,
+    barcode: '8999999000035',
+    category: 'Makanan',
+  );
+  final lama = await product('Teh Botol Lama', 'pcs', 4000, 6000, 0, category: 'Minuman');
   await products.archive(lama);
 
   Future<void> trx(int daysAgo, TransactionType type, Map<String, int> lines, {String? notes}) async {

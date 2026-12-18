@@ -2,9 +2,16 @@ import '../entities/inputs.dart';
 
 const int kMaxProductNameLength = 120;
 const int kMaxBarcodeLength = 64;
+const int kMaxCategoryLength = 40;
 
 /// Trim; string kosong menjadi `null` (produk tanpa barcode).
 String? normalizeBarcode(String? raw) {
+  final trimmed = raw?.trim();
+  return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+}
+
+/// Trim; string kosong menjadi `null` (produk tanpa kategori).
+String? normalizeCategory(String? raw) {
   final trimmed = raw?.trim();
   return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
 }
@@ -26,6 +33,10 @@ Map<String, String> validateProductInput(ProductInput input, {int initialStock =
   final barcode = normalizeBarcode(input.skuBarcode);
   if (barcode != null && barcode.length > kMaxBarcodeLength) {
     errors['skuBarcode'] = 'Barcode maksimal $kMaxBarcodeLength karakter.';
+  }
+  final category = normalizeCategory(input.category);
+  if (category != null && category.length > kMaxCategoryLength) {
+    errors['category'] = 'Kategori maksimal $kMaxCategoryLength karakter.';
   }
   return errors;
 }

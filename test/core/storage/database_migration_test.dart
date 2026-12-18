@@ -1,0 +1,178 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:stokflow/core/storage/app_database.dart';
+import 'package:stokflow/data/repositories/drift_audit_log_repository.dart';
+import 'package:stokflow/data/repositories/drift_product_repository.dart';
+import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
+
+/// Database helper yang menciptakan skema PERSIS v0.1.x (`schemaVersion == 1`) di file SQLite nyata
+/// untuk menguji jalur `onUpgrade(from: 1, to: 2)` pada [AppDatabase] tanpa kehilangan data.
+class _LegacyV1Database extends GeneratedDatabase {
+  _LegacyV1Database(super.executor);
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement('''
+        CREATE TABLE businesses (
+          id TEXT NOT NULL PRIMARY KEY,
+          code TEXT NOT NULL,
+          name TEXT NOT NULL,
+          business_type TEXT NULL,
+          address TEXT NULL,
+          status TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE products (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          sku_barcode TEXT NULL,
+          name TEXT NOT NULL,
+          unit TEXT NOT NULL,
+          cost_price INTEGER NOT NULL DEFAULT 0 CHECK (cost_price >= 0),
+          selling_price INTEGER NOT NULL DEFAULT 0 CHECK (selling_price >= 0),
+          current_stock INTEGER NOT NULL DEFAULT 0 CHECK (current_stock >= 0),
+          status TEXT NOT NULL,
+          sync_status TEXT NOT NULL,
+          sync_error_code TEXT NULL,
+          last_synced_at TEXT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('CREATE INDEX ix_products_list ON products (business_id, status, name);');
+      await customStatement('CREATE INDEX ix_products_barcode ON products (business_id, sku_barcode);');
+      await customStatement('CREATE INDEX ix_products_sync ON products (business_id, sync_status);');
+      await customStatement('''
+        CREATE TABLE stock_transactions (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          transaction_number TEXT NOT NULL,
+          type TEXT NOT NULL,
+          notes TEXT NULL,
+          created_by TEXT NOT NULL,
+          transaction_at TEXT NOT NULL,
+          sync_status TEXT NOT NULL,
+          sync_error_code TEXT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE stock_transaction_items (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          transaction_id TEXT NOT NULL REFERENCES stock_transactions(id),
+          product_id TEXT NOT NULL REFERENCES products(id),
+          quantity INTEGER NOT NULL CHECK (quantity >= 1),
+          unit_cost_snapshot INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_snapshot >= 0),
+          created_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_states (
+          business_id TEXT NOT NULL PRIMARY KEY REFERENCES businesses(id),
+          last_pull_server_time TEXT NULL,
+          last_sync_ok_at TEXT NULL
+        );
+      ''');
+    },
+  );
+}
+
+void main() {
+  test('migrasi Drift v1 -> v2 mempertahankan 100% data produk/transaksi dan mengaktifkan kategori + audit_logs', () async {
+    final tempDir = await Directory.systemTemp.createTemp('stokflow_mig_v1_v2_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final dbFile = File('${tempDir.path}${Platform.pathSeparator}stokflow.sqlite');
+
+    // 1. Buat database v1 dan isi data produksi simulasi (v0.1.0-beta.2).
+    final v1 = _LegacyV1Database(NativeDatabase(dbFile));
+    final nowIso = DateTime.utc(2026, 12, 17, 10).toIso8601String();
+    await v1.customStatement(
+      "INSERT INTO businesses (id, code, name, status, updated_at) VALUES ('biz-1', 'TMJ01', 'Toko Maju', 'ACTIVE', ?)",
+      [nowIso],
+    );
+    await v1.customStatement(
+      '''INSERT INTO products (id, business_id, sku_barcode, name, unit, cost_price, selling_price, current_stock, status, sync_status, created_at, updated_at)
+         VALUES ('prod-1', 'biz-1', '8991001', 'Kopi Susu', 'pcs', 8500, 15000, 27, 'ACTIVE', 'SYNCED', ?, ?)''',
+      [nowIso, nowIso],
+    );
+    await v1.customStatement(
+      '''INSERT INTO stock_transactions (id, business_id, transaction_number, type, notes, created_by, transaction_at, sync_status, created_at, updated_at)
+         VALUES ('tx-1', 'biz-1', 'TMJ01-2026-000001', 'STOCK_IN', 'Restock v1', 'u-1', ?, 'SYNCED', ?, ?)''',
+      [nowIso, nowIso, nowIso],
+    );
+    await v1.customStatement(
+      '''INSERT INTO stock_transaction_items (id, business_id, transaction_id, product_id, quantity, unit_cost_snapshot, created_at)
+         VALUES ('item-1', 'biz-1', 'tx-1', 'prod-1', 12, 8500, ?)''',
+      [nowIso],
+    );
+    await v1.close();
+
+    // 2. Buka file yang sama dengan AppDatabase v2 -> memicu onUpgrade(1 -> 2).
+    final v2 = AppDatabase(NativeDatabase(dbFile));
+    addTearDown(v2.close);
+
+    final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
+    expect(userVersion, 2);
+
+    // 3. Pastikan seluruh data v1 utuh 100%.
+    final migratedProduct = await v2.productDao.getById('biz-1', 'prod-1');
+    expect(migratedProduct, isNotNull);
+    expect(migratedProduct!.name, 'Kopi Susu');
+    expect(migratedProduct.currentStock, 27);
+    expect(migratedProduct.costPrice, 8500);
+    expect(migratedProduct.sellingPrice, 15000);
+    expect(migratedProduct.category, isNull);
+
+    final migratedTx = await v2.transactionDao.getView('biz-1', 'tx-1');
+    expect(migratedTx, isNotNull);
+    expect(migratedTx!.header.transactionNumber, 'TMJ01-2026-000001');
+    expect(migratedTx.items.single.item.unitCostSnapshot, 8500);
+
+    // 4. Pastikan fitur v2 (category + audit_logs) langsung berfungsi pada database hasil migrasi.
+    const session = AuthSession(
+      userId: 'u-1',
+      userName: 'Budi',
+      businessId: 'biz-1',
+      businessCode: 'TMJ01',
+      businessName: 'Toko Maju',
+    );
+    final productRepo = DriftProductRepository(v2, session);
+    final auditRepo = DriftAuditLogRepository(v2, session);
+
+    final updated = await productRepo.update(
+      'prod-1',
+      const ProductInput(
+        name: 'Kopi Susu',
+        unit: 'pcs',
+        costPrice: 8500,
+        sellingPrice: 15000,
+        skuBarcode: '8991001',
+        category: 'Minuman',
+      ),
+    );
+    expect(updated.category, 'Minuman');
+    expect(updated.currentStock, 27);
+    expect(await productRepo.watchCategories().first, ['Minuman']);
+
+    final logs = await auditRepo.watchLogs().first;
+    expect(logs.length, 1);
+    expect(logs.single.action, AuditAction.productUpdated);
+    expect(logs.single.businessId, 'biz-1');
+  });
+}

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 
 /// Token JWT + profil sesi. Token hanya hidup di layer data; UI hanya melihat [AuthSession].
 class StoredSession {
@@ -46,6 +47,7 @@ class SecureSessionStore implements SessionStore {
           businessId: map['businessId'] as String,
           businessCode: map['businessCode'] as String,
           businessName: map['businessName'] as String,
+          role: UserRole.fromWire(map['role'] as String?),
         ),
       );
     } on Object {
@@ -70,6 +72,7 @@ class SecureSessionStore implements SessionStore {
       'businessId': stored.session.businessId,
       'businessCode': stored.session.businessCode,
       'businessName': stored.session.businessName,
+      'role': stored.session.role.wire,
     }),
   );
 

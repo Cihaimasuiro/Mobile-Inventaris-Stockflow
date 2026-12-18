@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/utils/transaction_number.dart';
+import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/inputs.dart';
@@ -116,6 +117,24 @@ class InMemoryTransactionRepository implements TransactionRepository {
       items: items,
     );
     _backend.transactions.add(transaction);
+    final isStockIn = input.type == TransactionType.stockIn;
+    final totalQty = items.fold<int>(0, (sum, i) => sum + i.quantity);
+    _backend.auditLogs.add(
+      AuditLog(
+        id: _backend.ids.newId(),
+        businessId: session.businessId,
+        actorId: session.userId,
+        actorName: session.userName,
+        actorRole: session.role,
+        action: isStockIn ? AuditAction.stockIn : AuditAction.stockOut,
+        entityType: 'TRANSACTION',
+        entityId: transaction.id,
+        summary:
+            '${isStockIn ? 'Barang Masuk' : 'Barang Keluar'} #${transaction.number} '
+            '(${items.length} produk, ${isStockIn ? '+' : '-'}$totalQty unit)',
+        createdAt: now,
+      ),
+    );
     _backend.notify();
     return transaction;
   }

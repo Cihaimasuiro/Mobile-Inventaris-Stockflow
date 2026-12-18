@@ -1,10 +1,19 @@
+import '../entities/enums.dart';
 import '../entities/inputs.dart';
 import '../entities/product.dart';
 
 abstract interface class ProductRepository {
-  /// Pencarian lokal case-insensitive di nama ATAU sku_barcode. Urut nama A-Z.
-  /// Default hanya produk ACTIVE.
-  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false});
+  /// Pencarian lokal case-insensitive di nama ATAU sku_barcode, serta filter kategori & status stok.
+  /// Urut nama A-Z. Default hanya produk ACTIVE.
+  Stream<List<Product>> watchProducts({
+    String query = '',
+    bool includeArchived = false,
+    String? category,
+    ProductStockFilter stockFilter = ProductStockFilter.all,
+  });
+
+  /// Daftar kategori unik dari produk bisnis aktif (urut A-Z).
+  Stream<List<String>> watchCategories();
 
   Stream<Product?> watchProduct(String id);
 

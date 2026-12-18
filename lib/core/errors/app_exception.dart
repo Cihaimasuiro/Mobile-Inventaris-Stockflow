@@ -49,6 +49,11 @@ final class BusinessInactiveException extends BusinessException {
   const BusinessInactiveException() : super('Layanan toko tidak aktif. Hubungi dukungan StokFlow.');
 }
 
+/// 403 RBAC: aksi khusus Owner dicoba oleh peran STAFF.
+final class ForbiddenException extends BusinessException {
+  const ForbiddenException([super.message = 'Akses ditolak. Fitur ini khusus Pemilik (Owner).']);
+}
+
 /// [fieldErrors]: nama field input -> pesan Indonesia. Kunci mengikuti nama field input
 /// (mis. `name`, `sellingPrice`, `items`).
 final class ValidationException extends BusinessException {

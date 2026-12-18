@@ -25,12 +25,14 @@ class ProductPush {
     required this.createdAt,
     required this.updatedAt,
     this.skuBarcode,
+    this.category,
     this.initialStock,
   });
 
   final String id;
   final String? skuBarcode;
   final String name;
+  final String? category;
   final String unit;
   final int costPrice;
   final int sellingPrice;
@@ -105,12 +107,14 @@ class PulledProduct {
     required this.createdAt,
     required this.updatedAt,
     this.skuBarcode,
+    this.category,
   });
 
   final String id;
   final String businessId;
   final String? skuBarcode;
   final String name;
+  final String? category;
   final String unit;
   final int costPrice;
   final int sellingPrice;

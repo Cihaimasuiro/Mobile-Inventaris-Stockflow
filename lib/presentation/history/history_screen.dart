@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import 'package:stokflow/core/errors/error_messages.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/core/utils/csv_exporter.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
@@ -224,6 +226,106 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
   }
 
+  Future<void> _openExportSheet() async {
+    final mode = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Ekspor Riwayat Transaksi (CSV)',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Mengikuti filter jenis, pencarian, dan rentang tanggal yang sedang aktif.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                key: const Key('history-export-share'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: const Icon(Icons.ios_share_outlined, color: AppColors.primaryText),
+                title: const Text('Bagikan File CSV', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                onTap: () => Navigator.of(sheetContext).pop('share'),
+              ),
+              ListTile(
+                key: const Key('history-export-copy'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: const Icon(Icons.copy_outlined, color: AppColors.inkSoft),
+                title: const Text(
+                  'Salin CSV ke Clipboard',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('copy'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mode == null || !mounted) return;
+    try {
+      final session = ref.read(sessionProvider).value;
+      final includeCost = session?.canViewCostPrice ?? true;
+      final cached = _cachedRawItems;
+      final rows = (cached != null && cached.length <= _loadedLimit)
+          ? cached
+          : await ref
+                .read(transactionRepositoryProvider)
+                .watchTransactions(type: _filter, query: _query, startDate: _startDate, endDate: _endDate, limit: 10000)
+                .first;
+      final csv = buildTransactionCsv(rows, includeCostPrice: includeCost);
+      final filename = buildCsvFilename('transaksi', clock.now());
+      if (mode == 'copy') {
+        await Clipboard.setData(ClipboardData(text: csv));
+        await ref
+            .read(auditLogRepositoryProvider)
+            .record(
+              action: AuditAction.reportExported,
+              entityType: 'REPORT',
+              entityId: filename,
+              summary: 'Salin CSV Riwayat (${rows.length} transaksi)',
+            );
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('CSV riwayat (${rows.length} transaksi) disalin.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      } else {
+        await ref
+            .read(reportSharerProvider)
+            .shareCsv(filename: filename, content: csv, subject: 'Laporan Riwayat Transaksi');
+        await ref
+            .read(auditLogRepositoryProvider)
+            .record(
+              action: AuditAction.reportExported,
+              entityType: 'REPORT',
+              entityId: filename,
+              summary: 'Bagikan CSV Riwayat (${rows.length} transaksi)',
+            );
+      }
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final transactions = ref.watch(
@@ -371,7 +473,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    if (ref.watch(sessionProvider).value?.canExportReports ?? true) ...[
+                      IconButton(
+                        key: const Key('history-export-csv'),
+                        tooltip: 'Ekspor CSV',
+                        onPressed: _openExportSheet,
+                        constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+                        icon: const Icon(Icons.download_outlined, color: AppColors.white, size: 20),
+                      ),
+                      const SizedBox(width: 2),
+                    ],
                     const _SyncNowButton(),
                   ],
                 ),

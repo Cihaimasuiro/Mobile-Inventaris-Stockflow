@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../core/utils/uuid_generator.dart';
+import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/product.dart';
@@ -19,6 +20,7 @@ class FakeBackend {
   final Map<String, BusinessStatus> _businessStatus = {};
   final List<Product> products = [];
   final List<StockTransaction> transactions = [];
+  final List<AuditLog> auditLogs = [];
 
   final StreamController<void> _changes = StreamController<void>.broadcast(sync: true);
 

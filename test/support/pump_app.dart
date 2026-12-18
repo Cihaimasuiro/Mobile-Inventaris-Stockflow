@@ -10,6 +10,7 @@ import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/dev/fakes/fake_backend.dart';
+import 'package:stokflow/dev/fakes/in_memory_audit_log_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_auth_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_product_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
@@ -52,6 +53,7 @@ Future<AppHarness> pumpApp(WidgetTester tester, {bool seeded = true, bool logged
         authRepositoryProvider.overrideWithValue(InMemoryAuthRepository(backend)),
         productRepositoryProvider.overrideWithValue(InMemoryProductRepository(backend, backend.requireSession)),
         transactionRepositoryProvider.overrideWithValue(InMemoryTransactionRepository(backend, backend.requireSession)),
+        auditLogRepositoryProvider.overrideWithValue(InMemoryAuditLogRepository(backend, backend.requireSession)),
         syncRepositoryProvider.overrideWithValue(InMemorySyncRepository(backend, backend.requireSession)),
         scannerViewBuilderProvider.overrideWithValue((_, _) => const SizedBox.shrink()),
       ],

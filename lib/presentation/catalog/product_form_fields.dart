@@ -6,6 +6,17 @@ import 'package:stokflow/core/theme/app_theme.dart';
 /// Daftar satuan standar produk untuk UMKM.
 const List<String> kProductUnits = ['pcs', 'dus', 'kg', 'pack', 'botol', 'box', 'liter', 'unit'];
 
+/// Saran kategori produk UMKM (pengguna juga dapat mengetik kategori kustom).
+const List<String> kProductCategories = [
+  'Makanan',
+  'Minuman',
+  'Sembako',
+  'Kebersihan',
+  'ATK',
+  'Rumah Tangga',
+  'Lainnya',
+];
+
 /// Format bilangan bulat Rupiah tanpa simbol untuk isi input (`14500` -> `14.500`).
 String formatRupiahInput(int amount) {
   final negative = amount < 0;
@@ -381,6 +392,119 @@ class ProductUnitDropdown extends StatelessWidget {
               items: [for (final unit in options) DropdownMenuItem<String>(value: unit, child: Text(unit))],
               onChanged: enabled ? onChanged : null,
             ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Input kategori produk (opsional) ringkas satu baris + tombol Pilih saran kategori UMKM.
+class ProductCategoryField extends StatelessWidget {
+  const ProductCategoryField({
+    required this.label,
+    required this.controller,
+    required this.onChanged,
+    this.error,
+    this.enabled = true,
+    super.key,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final String? error;
+  final bool enabled;
+
+  Future<void> _openPresets(BuildContext context) async {
+    final current = controller.text.trim().toLowerCase();
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Pilih Kategori Produk',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      title: const Text('Tanpa Kategori', style: TextStyle(fontSize: 14.5, color: AppColors.muted)),
+                      trailing: current.isEmpty ? const Icon(Icons.check, size: 18, color: AppColors.primary) : null,
+                      onTap: () => Navigator.of(sheetContext).pop(''),
+                    ),
+                    for (final preset in kProductCategories)
+                      ListTile(
+                        key: Key('product-category-preset-${preset.toLowerCase().replaceAll(' ', '-')}'),
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        title: Text(
+                          preset,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: current == preset.toLowerCase() ? FontWeight.w700 : FontWeight.w500,
+                            color: current == preset.toLowerCase() ? AppColors.primaryText : AppColors.ink,
+                          ),
+                        ),
+                        trailing: current == preset.toLowerCase()
+                            ? const Icon(Icons.check, size: 18, color: AppColors.primary)
+                            : null,
+                        onTap: () => Navigator.of(sheetContext).pop(preset),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    controller.text = chosen;
+    onChanged(chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ProductFormLabel(label),
+        const SizedBox(height: 6),
+        TextField(
+          key: const Key('product-category'),
+          controller: controller,
+          enabled: enabled,
+          textInputAction: TextInputAction.next,
+          onChanged: onChanged,
+          autocorrect: false,
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: enabled ? AppColors.ink : AppColors.muted),
+          decoration: InputDecoration(
+            hintText: 'Contoh: Minuman',
+            errorText: error,
+            errorMaxLines: 2,
+            fillColor: enabled ? AppColors.white : AppColors.surfaceAlt,
+            suffixIcon: enabled
+                ? IconButton(
+                    key: const Key('product-category-pick'),
+                    tooltip: 'Pilih kategori',
+                    onPressed: () => _openPresets(context),
+                    icon: const Icon(Icons.keyboard_arrow_down, color: AppColors.inkSoft, size: 20),
+                  )
+                : null,
           ),
         ),
       ],

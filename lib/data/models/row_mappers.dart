@@ -1,5 +1,6 @@
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/datasources/local/daos/transaction_dao.dart';
+import 'package:stokflow/domain/entities/audit_log.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 
@@ -9,6 +10,7 @@ Product productFromRow(ProductRow r) => Product(
   businessId: r.businessId,
   skuBarcode: r.skuBarcode,
   name: r.name,
+  category: r.category,
   unit: r.unit,
   costPrice: r.costPrice,
   sellingPrice: r.sellingPrice,
@@ -18,6 +20,19 @@ Product productFromRow(ProductRow r) => Product(
   syncErrorCode: r.syncErrorCode,
   createdAt: r.createdAt.toUtc(),
   updatedAt: r.updatedAt.toUtc(),
+);
+
+AuditLog auditLogFromRow(AuditLogRow r) => AuditLog(
+  id: r.id,
+  businessId: r.businessId,
+  actorId: r.actorId,
+  actorName: r.actorName,
+  actorRole: r.actorRole,
+  action: r.action,
+  entityType: r.entityType,
+  entityId: r.entityId,
+  summary: r.summary,
+  createdAt: r.createdAt.toUtc(),
 );
 
 StockTransaction transactionFromView(TransactionView v) => StockTransaction(

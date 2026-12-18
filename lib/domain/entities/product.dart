@@ -16,6 +16,7 @@ class Product {
     required this.createdAt,
     required this.updatedAt,
     this.skuBarcode,
+    this.category,
     this.syncErrorCode,
   });
 
@@ -23,6 +24,7 @@ class Product {
   final String businessId;
   final String? skuBarcode;
   final String name;
+  final String? category;
   final String unit;
   final int costPrice;
   final int sellingPrice;
@@ -45,6 +47,7 @@ class Product {
     SyncStatus? syncStatus,
     DateTime? updatedAt,
     Object? skuBarcode = kUnset,
+    Object? category = kUnset,
     Object? syncErrorCode = kUnset,
   }) {
     return Product(
@@ -60,6 +63,7 @@ class Product {
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       skuBarcode: identical(skuBarcode, kUnset) ? this.skuBarcode : skuBarcode as String?,
+      category: identical(category, kUnset) ? this.category : category as String?,
       syncErrorCode: identical(syncErrorCode, kUnset) ? this.syncErrorCode : syncErrorCode as String?,
     );
   }

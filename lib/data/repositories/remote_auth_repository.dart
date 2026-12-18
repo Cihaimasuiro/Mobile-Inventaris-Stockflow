@@ -187,6 +187,7 @@ class RemoteAuthRepository implements AuthRepository {
       businessId: _requireString(business, 'id'),
       businessCode: _requireString(business, 'code'),
       businessName: _requireString(business, 'name'),
+      role: UserRole.fromWire(_readString(user, 'role')),
     );
 
     await _db.businessDao.upsert(

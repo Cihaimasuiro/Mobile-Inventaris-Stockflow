@@ -8,10 +8,31 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+- **Ringkasan Aset & Ekspor Laporan CSV (`ReportsScreen` `/reports`, PRD Fase 2):**
+  - Valuasi aset reaktif dari database lokal SQLite: **Total Nilai Modal Aset (`Σ stok × cost_price`)**, **Potensi Nilai Jual**, **Estimasi Margin**, komposisi SKU (`Aktif`, `Total Unit`, `Tersedia`, `Habis`), serta **Ringkasan per Kategori**.
+  - Ekspor **Laporan Posisi Stok (.csv)** dan **Laporan Riwayat Transaksi (.csv)** (berdasarkan rentang `Semua`, `Hari Ini`, `7 Hari`, `30 Hari`, atau filter aktif di Layar Riwayat) menggunakan format RFC 4180 + UTF-8 BOM (kompatibel Excel Indonesia) dan proteksi *CSV Formula Injection* (OWASP CWE-1236), dengan dukungan **Bagikan File CSV** (`share_plus`) maupun **Salin CSV**.
+- **Kategori Produk & Filter Lanjutan Katalog (PRD Fase 2):**
+  - Migrasi skema Drift lokal `schemaVersion` **1 → 2** (`products.category` + indeks `ix_products_category`, serta tabel `audit_logs` + indeks `ix_audit_business_created`) teruji otomatis tanpa kehilangan data dari versi `v0.1.x`.
+  - Input kategori produk (teks bebas + pemilih saran kategori UMKM) pada Tambah/Detail Produk serta filter **Tersedia / Habis** dan **Kategori** di Beranda.
+- **Proteksi Peran Multi-User RBAC (`OWNER` vs `STAFF`, PRD Fase 2):**
+  - Persistensi `UserRole` (`OWNER`/`STAFF`/`SUPER_ADMIN`) pada `AuthSession`, `SecureSessionStore`, dan `RemoteAuthRepository`.
+  - Penegakan RBAC berlapis (Repository `ForbiddenException` + UI): peran `STAFF` tetap dapat memindai barcode dan mencatat transaksi `STOCK_IN`/`STOCK_OUT`, tetapi tidak pernah melihat `cost_price` (HPP), `unit_cost_snapshot`, nilai modal aset, ekspor laporan, maupun tombol ubah/arsip produk.
+- **Jejak Audit Aktivitas (`audit_logs` & `AuditLogScreen` `/audit-logs`, PRD Fase 2):**
+  - Pencatatan atomik terisolasi per `business_id` pada setiap tambah/ubah/arsip/aktifkan produk, transaksi stok masuk/keluar, dan ekspor laporan CSV, dengan filter kategori aktivitas khusus Pemilik.
+- **Telemetry Crash & Diagnostik Ter-sanitasi (`ErrorReporter`, persiapan `v0.1.0-rc.1`):**
+  - Penangkap global error Flutter/Platform/Sync dengan sanitasi ketat (zero JWT, Bearer token, password, email, dan nomor HP), ring buffer diagnostik lokal, serta dialog **Diagnostik Aplikasi** di Profil Bisnis untuk keperluan UAT.
+- **Stress-Test Offline-First & Migrasi Skema Otomatis:**
+  - Uji otomatis 60 transaksi offline beruntun + penolakan stok minus atomik + imutabilitas `unit_cost_snapshot` + restart file SQLite + pemulihan jaringan putus-nyambung idempoten UUID, serta uji migrasi file SQLite v1 → v2.
+
+### Changed
+- **Guardrail Release Signing CI (`.github/workflows/release.yml`):** menampilkan peringatan eksplisit (`::warning::`), status penandatanganan di `release_notes.md`, serta flag `android.signed_with_release_key` di `version.json` ketika pre-release dibangun tanpa Repository Secrets `ANDROID_KEYSTORE_*`.
+- **Gerak & Interaksi UI Native (`motion.dart`):** perbaikan routing tombol `Kembali ke Riwayat`, `useRootNavigator: true` pada bottom sheet filter tanggal, serta mikro-animasi native yang menghormati `disableAnimationsOf(context)`.
+
 ### Planned (Menuju `v0.1.0-rc.1` & `v1.0.0`)
-- Integrasi crash/error reporting produksi & UAT lapangan 48 jam (`v0.1.0-rc.1`).
+- Verifikasi 4 Repository Secrets `ANDROID_KEYSTORE_*` di GitHub & UAT lapangan 48 jam (`v0.1.0-rc.1`).
 - Promosi `dev` → `main` lewat Release PR + 1 review untuk rilis stabil `v0.1.0`.
-- Apple Developer Distribution Certificate & Play Store AAB untuk rilis utama `v1.0.0`.
+- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis) & rilis store `v1.0.0`.
 
 ---
 

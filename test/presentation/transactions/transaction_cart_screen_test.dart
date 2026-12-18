@@ -65,8 +65,20 @@ class _FailingBarcodeProductRepository implements ProductRepository {
   final Object _error;
 
   @override
-  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) =>
-      _inner.watchProducts(query: query, includeArchived: includeArchived);
+  Stream<List<Product>> watchProducts({
+    String query = '',
+    bool includeArchived = false,
+    String? category,
+    ProductStockFilter stockFilter = ProductStockFilter.all,
+  }) => _inner.watchProducts(
+    query: query,
+    includeArchived: includeArchived,
+    category: category,
+    stockFilter: stockFilter,
+  );
+
+  @override
+  Stream<List<String>> watchCategories() => _inner.watchCategories();
 
   @override
   Stream<Product?> watchProduct(String id) => _inner.watchProduct(id);

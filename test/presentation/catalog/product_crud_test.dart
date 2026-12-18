@@ -27,7 +27,15 @@ class _CrudHarness {
 
 class _ThrowingProductRepository implements ProductRepository {
   @override
-  Stream<List<Product>> watchProducts({String query = '', bool includeArchived = false}) => Stream.value(const []);
+  Stream<List<Product>> watchProducts({
+    String query = '',
+    bool includeArchived = false,
+    String? category,
+    ProductStockFilter stockFilter = ProductStockFilter.all,
+  }) => Stream.value(const []);
+
+  @override
+  Stream<List<String>> watchCategories() => Stream.value(const []);
 
   @override
   Stream<Product?> watchProduct(String id) => Stream.value(null);

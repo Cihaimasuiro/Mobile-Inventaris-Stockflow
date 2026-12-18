@@ -9,6 +9,7 @@ class ProductInput {
     required this.sellingPrice,
     this.costPrice = 0,
     this.skuBarcode,
+    this.category,
   });
 
   final String name;
@@ -16,6 +17,7 @@ class ProductInput {
   final int sellingPrice;
   final int costPrice;
   final String? skuBarcode;
+  final String? category;
 }
 
 class NewTransactionItem {

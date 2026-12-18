@@ -84,8 +84,9 @@ class _DetailBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = transaction;
     final session = ref.watch(sessionProvider).value;
+    final canViewCost = session?.canViewCostPrice ?? true;
     final recordedBy = session != null && session.userId == t.createdBy
-        ? '${session.userName} (Owner)'
+        ? '${session.userName} (${session.role.label})'
         : 'Pengguna lain';
     final sign = t.type.sign;
     final trimmedNotes = (t.notes ?? '').trim();
@@ -163,6 +164,7 @@ class _DetailBody extends ConsumerWidget {
                     _ItemRow(
                       item: t.items[i],
                       type: t.type,
+                      showCostPrice: canViewCost,
                       onTap: () => context.push(AppRoutes.product(t.items[i].productId)),
                     ),
                   ],
@@ -288,11 +290,12 @@ class _Card extends StatelessWidget {
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item, required this.type, required this.onTap});
+  const _ItemRow({required this.item, required this.type, required this.onTap, this.showCostPrice = true});
 
   final StockTransactionItem item;
   final TransactionType type;
   final VoidCallback onTap;
+  final bool showCostPrice;
 
   @override
   Widget build(BuildContext context) {
@@ -318,17 +321,19 @@ class _ItemRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.ink),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Modal ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.muted,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                      if (showCostPrice) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          'Modal ${formatRupiah(item.unitCostSnapshot)}/${item.unit}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.muted,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

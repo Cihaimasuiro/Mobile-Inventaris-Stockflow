@@ -87,6 +87,7 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
             createdAt: p.createdAt.toUtc(),
             updatedAt: p.updatedAt.toUtc(),
             skuBarcode: Value(p.skuBarcode),
+            category: Value(p.category),
             costPrice: Value(p.costPrice),
             sellingPrice: Value(p.sellingPrice),
             currentStock: Value(math.max(0, p.currentStock)),
@@ -98,6 +99,8 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
           ProductsCompanion(
             skuBarcode: Value(p.skuBarcode),
             name: Value(p.name),
+            // Pertahankan kategori lokal bila backend belum mengirim kolom category.
+            category: p.category != null ? Value(p.category) : const Value.absent(),
             unit: Value(p.unit),
             costPrice: Value(p.costPrice),
             sellingPrice: Value(p.sellingPrice),
