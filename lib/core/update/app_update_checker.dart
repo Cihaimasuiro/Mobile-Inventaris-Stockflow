@@ -5,10 +5,10 @@ import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/network/api_error_mapper.dart';
 
 /// Versi aplikasi aktif yang disuntikkan via `--dart-define` oleh pipeline rilis.
-const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.1.0-beta.2');
+const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.2.0-beta.1');
 
 /// Build number aktif (`+BUILD` pada `pubspec.yaml`) untuk perbandingan update monotonik.
-const int kAppBuildNumber = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 2);
+const int kAppBuildNumber = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 3);
 
 /// URL statis CDN GitHub Releases (tanpa rate limit 60 req/jam GitHub REST API).
 const String kDefaultUpdateManifestUrl = String.fromEnvironment(

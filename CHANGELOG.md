@@ -8,6 +8,17 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Planned (Menuju `v0.2.0` Stabil & `v1.0.0`)
+- Verifikasi 4 Repository Secrets `ANDROID_KEYSTORE_*` di GitHub & UAT lapangan 48 jam.
+- Promosi `dev` → `main` lewat Release PR + 1 review untuk rilis stabil.
+- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis) & rilis store `v1.0.0`.
+
+---
+
+## [0.2.0-beta.1] - 2026-12-18
+
+Pra-rilis **MVP Fase 2 (Operasional Tim & Laporan) + Hardening RC** (Build `3`), memperluas StokFlow dengan valuasi aset, ekspor CSV, kategori & filter katalog, proteksi peran `STAFF`, jejak audit lokal, serta telemetry crash ter-sanitasi.
+
 ### Added
 - **Ringkasan Aset & Ekspor Laporan CSV (`ReportsScreen` `/reports`, PRD Fase 2):**
   - Valuasi aset reaktif dari database lokal SQLite: **Total Nilai Modal Aset (`Σ stok × cost_price`)**, **Potensi Nilai Jual**, **Estimasi Margin**, komposisi SKU (`Aktif`, `Total Unit`, `Tersedia`, `Habis`), serta **Ringkasan per Kategori**.
@@ -20,7 +31,7 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
   - Penegakan RBAC berlapis (Repository `ForbiddenException` + UI): peran `STAFF` tetap dapat memindai barcode dan mencatat transaksi `STOCK_IN`/`STOCK_OUT`, tetapi tidak pernah melihat `cost_price` (HPP), `unit_cost_snapshot`, nilai modal aset, ekspor laporan, maupun tombol ubah/arsip produk.
 - **Jejak Audit Aktivitas (`audit_logs` & `AuditLogScreen` `/audit-logs`, PRD Fase 2):**
   - Pencatatan atomik terisolasi per `business_id` pada setiap tambah/ubah/arsip/aktifkan produk, transaksi stok masuk/keluar, dan ekspor laporan CSV, dengan filter kategori aktivitas khusus Pemilik.
-- **Telemetry Crash & Diagnostik Ter-sanitasi (`ErrorReporter`, persiapan `v0.1.0-rc.1`):**
+- **Telemetry Crash & Diagnostik Ter-sanitasi (`ErrorReporter`, persiapan RC):**
   - Penangkap global error Flutter/Platform/Sync dengan sanitasi ketat (zero JWT, Bearer token, password, email, dan nomor HP), ring buffer diagnostik lokal, serta dialog **Diagnostik Aplikasi** di Profil Bisnis untuk keperluan UAT.
 - **Stress-Test Offline-First & Migrasi Skema Otomatis:**
   - Uji otomatis 60 transaksi offline beruntun + penolakan stok minus atomik + imutabilitas `unit_cost_snapshot` + restart file SQLite + pemulihan jaringan putus-nyambung idempoten UUID, serta uji migrasi file SQLite v1 → v2.
@@ -29,10 +40,8 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - **Guardrail Release Signing CI (`.github/workflows/release.yml`):** menampilkan peringatan eksplisit (`::warning::`), status penandatanganan di `release_notes.md`, serta flag `android.signed_with_release_key` di `version.json` ketika pre-release dibangun tanpa Repository Secrets `ANDROID_KEYSTORE_*`.
 - **Gerak & Interaksi UI Native (`motion.dart`):** perbaikan routing tombol `Kembali ke Riwayat`, `useRootNavigator: true` pada bottom sheet filter tanggal, serta mikro-animasi native yang menghormati `disableAnimationsOf(context)`.
 
-### Planned (Menuju `v0.1.0-rc.1` & `v1.0.0`)
-- Verifikasi 4 Repository Secrets `ANDROID_KEYSTORE_*` di GitHub & UAT lapangan 48 jam (`v0.1.0-rc.1`).
-- Promosi `dev` → `main` lewat Release PR + 1 review untuk rilis stabil `v0.1.0`.
-- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis) & rilis store `v1.0.0`.
+### Known Limitations
+- Endpoint backend produksi saat ini belum menyediakan rute CRUD staf (`/api/staff`), sinkronisasi `category`, `/api/audit-logs`, maupun edit profil bisnis; seluruh fitur baru berjalan 100% offline-first dan tetap kompatibel penuh dengan sinkronisasi backend produksi saat ini.
 
 ---
 
