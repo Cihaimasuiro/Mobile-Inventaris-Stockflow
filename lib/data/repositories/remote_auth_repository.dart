@@ -52,7 +52,7 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   Future<void> _loadFromStore() async {
-    final stored = await _store.read();
+    var stored = await _store.read();
     if (stored != null) {
       // Pastikan baris bisnis ada di SQLite lokal walau DB baru dibuat ulang saat token masih ada.
       final existingBiz = await _db.businessDao.getById(stored.session.businessId);
@@ -62,10 +62,23 @@ class RemoteAuthRepository implements AuthRepository {
             id: stored.session.businessId,
             code: stored.session.businessCode,
             name: stored.session.businessName,
+            businessType: Value(stored.session.businessType),
+            address: Value(stored.session.address),
+            logoPath: Value(stored.session.logoPath),
             status: BusinessStatus.active,
             updatedAt: clock.now().toUtc(),
           ),
         );
+      } else {
+        final hydrated = stored.session.copyWith(
+          businessName: existingBiz.name,
+          businessType: stored.session.businessType ?? existingBiz.businessType,
+          address: stored.session.address ?? existingBiz.address,
+          logoPath: stored.session.logoPath ?? existingBiz.logoPath,
+        );
+        if (hydrated != stored.session) {
+          stored = StoredSession(token: stored.token, session: hydrated);
+        }
       }
     }
     _cached = stored;
@@ -164,6 +177,68 @@ class RemoteAuthRepository implements AuthRepository {
     }
   }
 
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) async {
+    await _ensureLoaded();
+    final stored = _cached;
+    if (stored == null) {
+      throw const UnauthorizedException('Sesi tidak aktif. Silakan masuk kembali.');
+    }
+    if (!stored.session.canEditProfile) {
+      throw const ForbiddenException('Hanya Owner yang dapat mengubah profil toko.');
+    }
+
+    final trimmedUser = input.userName.trim();
+    final trimmedBiz = input.businessName.trim();
+    final trimmedType = _normalizeOptional(input.businessType);
+    final trimmedAddress = _normalizeOptional(input.address);
+    final errors = <String, String>{
+      if (trimmedUser.isEmpty)
+        'userName': 'Nama pemilik wajib diisi.'
+      else if (trimmedUser.length > 100)
+        'userName': 'Nama pemilik maksimal 100 karakter.',
+      if (trimmedBiz.isEmpty)
+        'businessName': 'Nama toko wajib diisi.'
+      else if (trimmedBiz.length > 120)
+        'businessName': 'Nama toko maksimal 120 karakter.',
+      if (trimmedType != null && trimmedType.length > 60) 'businessType': 'Jenis usaha maksimal 60 karakter.',
+      if (trimmedAddress != null && trimmedAddress.length > 300) 'address': 'Alamat toko maksimal 300 karakter.',
+    };
+    if (errors.isNotEmpty) throw ValidationException(errors);
+
+    final nextLogoPath = input.updateLogo ? _normalizeOptional(input.logoPath) : stored.session.logoPath;
+    final updatedSession = stored.session.copyWith(
+      userName: trimmedUser,
+      businessName: trimmedBiz,
+      businessType: trimmedType,
+      address: trimmedAddress,
+      logoPath: nextLogoPath,
+    );
+
+    final existingBiz = await _db.businessDao.getById(updatedSession.businessId);
+    await _db.businessDao.upsert(
+      BusinessesCompanion.insert(
+        id: updatedSession.businessId,
+        code: updatedSession.businessCode,
+        name: updatedSession.businessName,
+        businessType: Value(updatedSession.businessType),
+        address: Value(updatedSession.address),
+        logoPath: Value(updatedSession.logoPath),
+        status: existingBiz?.status ?? BusinessStatus.active,
+        updatedAt: clock.now().toUtc(),
+      ),
+    );
+
+    final nextStored = StoredSession(token: stored.token, session: updatedSession);
+    await _store.save(nextStored);
+    _cached = nextStored;
+    _loaded = true;
+    if (!_disposed && !_controller.isClosed) {
+      _controller.add(updatedSession);
+    }
+    return updatedSession;
+  }
+
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
@@ -180,14 +255,23 @@ class RemoteAuthRepository implements AuthRepository {
 
     final statusWire = _readString(business, 'status') ?? BusinessStatus.active.wire;
     final businessStatus = BusinessStatus.fromWire(statusWire);
+    final businessId = _requireString(business, 'id');
+    final existingBiz = await _db.businessDao.getById(businessId);
+    final businessType =
+        _normalizeOptional(_readString(business, 'business_type', 'businessType')) ?? existingBiz?.businessType;
+    final address = _normalizeOptional(_readString(business, 'address')) ?? existingBiz?.address;
+    final logoPath = existingBiz?.logoPath;
 
     final session = AuthSession(
       userId: _requireString(user, 'id'),
       userName: _requireString(user, 'name'),
-      businessId: _requireString(business, 'id'),
+      businessId: businessId,
       businessCode: _requireString(business, 'code'),
       businessName: _requireString(business, 'name'),
       role: UserRole.fromWire(_readString(user, 'role')),
+      businessType: businessType,
+      address: address,
+      logoPath: logoPath,
     );
 
     await _db.businessDao.upsert(
@@ -195,8 +279,9 @@ class RemoteAuthRepository implements AuthRepository {
         id: session.businessId,
         code: session.businessCode,
         name: session.businessName,
-        businessType: Value(_readString(business, 'business_type', 'businessType')),
-        address: Value(_readString(business, 'address')),
+        businessType: Value(session.businessType),
+        address: Value(session.address),
+        logoPath: Value(session.logoPath),
         status: businessStatus,
         updatedAt: clock.now().toUtc(),
       ),
@@ -210,6 +295,11 @@ class RemoteAuthRepository implements AuthRepository {
       _controller.add(session);
     }
     return session;
+  }
+
+  static String? _normalizeOptional(String? raw) {
+    final trimmed = raw?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
   static Map<String, dynamic> _asMap(Object? value) =>

@@ -13,7 +13,7 @@ import 'package:stokflow/domain/entities/sync_summary.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/catalog/product_tile.dart';
 import 'package:stokflow/presentation/shared/motion.dart';
-import 'package:stokflow/presentation/shared/product_monogram.dart';
+import 'package:stokflow/presentation/shared/store_avatar.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
 /// Layar 02: Beranda & Katalog + pencarian lokal instan (FR-09, FR-10, FR-11, FR-20).
@@ -493,19 +493,12 @@ class _HomeHeader extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
                     child: Center(
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(color: AppColors.white, shape: BoxShape.circle),
-                        child: Text(
-                          shortInitials(ownerName),
-                          style: const TextStyle(
-                            color: AppColors.primaryText,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
+                      child: StoreAvatar(
+                        name: ownerName,
+                        logoPath: session?.logoPath,
+                        size: 36,
+                        circular: true,
+                        headerStyle: true,
                       ),
                     ),
                   ),

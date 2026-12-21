@@ -11,6 +11,7 @@ class Businesses extends Table {
   TextColumn get name => text()();
   TextColumn get businessType => text().nullable()();
   TextColumn get address => text().nullable()();
+  TextColumn get logoPath => text().nullable()();
   TextColumn get status => text().map(const BusinessStatusConverter())();
   DateTimeColumn get updatedAt => dateTime()();
 

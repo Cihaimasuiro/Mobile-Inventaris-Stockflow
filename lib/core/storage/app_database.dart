@@ -23,6 +23,7 @@ part 'app_database.g.dart';
 
 /// Database lokal offline-first (SQLite lewat Drift).
 /// Skema v1: MVP Fase 1. Skema v2: `products.category` + tabel `audit_logs` (Fase 2).
+/// Skema v3: `businesses.logo_path` untuk logo toko lokal terisolasi per `business_id`.
 @DriftDatabase(
   tables: [Businesses, Products, StockTransactions, StockTransactionItems, SyncStates, AuditLogs],
   daos: [BusinessDao, ProductDao, TransactionDao, SyncDao, SyncQueueDao, PullMergeDao, AuditLogDao],
@@ -34,7 +35,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'stokflow'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -45,6 +46,9 @@ class AppDatabase extends _$AppDatabase {
         await migrator.createIndex(ixProductsCategory);
         await migrator.createTable(auditLogs);
         await migrator.createIndex(ixAuditBusinessCreated);
+      }
+      if (from < 3) {
+        await migrator.addColumn(businesses, businesses.logoPath);
       }
     },
     beforeOpen: (details) async {

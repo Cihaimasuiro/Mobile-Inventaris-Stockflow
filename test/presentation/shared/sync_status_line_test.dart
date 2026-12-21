@@ -47,6 +47,9 @@ class _StubAuthRepository implements AuthRepository {
   Future<void> logout() async {
     logoutCalls++;
   }
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) => throw UnimplementedError();
 }
 
 Future<({_StubSyncRepository sync, _StubAuthRepository auth})> _pumpBanner(

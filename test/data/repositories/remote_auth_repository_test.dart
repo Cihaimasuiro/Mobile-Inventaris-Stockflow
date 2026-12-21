@@ -200,4 +200,144 @@ void main() {
       throwsA(isA<ConflictException>()),
     );
   });
+
+  test(
+    'updateProfile memperbarui sesi, SecureSessionStore, Drift Businesses, dan logo bertahan saat login ulang',
+    () async {
+      final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: jsonEncode(_authSuccessPayload())));
+      final repo = createRepo(adapter);
+      addTearDown(repo.dispose);
+
+      await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+
+      final updated = await repo.updateProfile(
+        const UpdateProfileInput(
+          userName: 'Budi Pemilik',
+          businessName: 'Toko Maju Berkah',
+          businessType: 'grosir',
+          address: 'Jl. Sudirman No. 9',
+          logoPath: '/tmp/logo_b-1_123.jpg',
+          updateLogo: true,
+        ),
+      );
+
+      expect(updated.businessName, 'Toko Maju Berkah');
+      expect(updated.userName, 'Budi Pemilik');
+      expect(updated.businessType, 'grosir');
+      expect(updated.address, 'Jl. Sudirman No. 9');
+      expect(updated.logoPath, '/tmp/logo_b-1_123.jpg');
+      expect((await store.read())?.session, updated);
+
+      final bizRow = await db.businessDao.getById('b-1');
+      expect(bizRow?.name, 'Toko Maju Berkah');
+      expect(bizRow?.businessType, 'grosir');
+      expect(bizRow?.address, 'Jl. Sudirman No. 9');
+      expect(bizRow?.logoPath, '/tmp/logo_b-1_123.jpg');
+
+      // Validasi nama kosong ditolak.
+      await expectLater(
+        repo.updateProfile(const UpdateProfileInput(userName: '  ', businessName: '')),
+        throwsA(isA<ValidationException>()),
+      );
+
+      // Logout lalu login ulang -> logoPath lokal tetap dipertahankan di perangkat.
+      await repo.logout();
+      final relogged = await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+      expect(relogged.logoPath, '/tmp/logo_b-1_123.jpg');
+    },
+  );
+
+  test('updateProfile menolak peran STAFF dengan ForbiddenException', () async {
+    await store.save(
+      const StoredSession(
+        token: 'staff.jwt',
+        session: AuthSession(
+          userId: 'u-staff',
+          userName: 'Rina Staf',
+          businessId: 'b-1',
+          businessCode: 'TMJ01',
+          businessName: 'Toko Maju',
+          role: UserRole.staff,
+        ),
+      ),
+    );
+    final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: '{"success":true}'));
+    final repo = createRepo(adapter);
+    addTearDown(repo.dispose);
+
+    await expectLater(
+      repo.updateProfile(const UpdateProfileInput(userName: 'Rina', businessName: 'Toko Baru')),
+      throwsA(isA<ForbiddenException>()),
+    );
+  });
+
+  test(
+    'updateProfile memperbarui sesi, SecureSessionStore, Drift Businesses, dan logo bertahan saat login ulang',
+    () async {
+      final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: jsonEncode(_authSuccessPayload())));
+      final repo = createRepo(adapter);
+      addTearDown(repo.dispose);
+
+      await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+
+      final updated = await repo.updateProfile(
+        const UpdateProfileInput(
+          userName: 'Budi Pemilik',
+          businessName: 'Toko Maju Berkah',
+          businessType: 'grosir',
+          address: 'Jl. Sudirman No. 9',
+          logoPath: '/tmp/logo_b-1_123.jpg',
+          updateLogo: true,
+        ),
+      );
+
+      expect(updated.businessName, 'Toko Maju Berkah');
+      expect(updated.userName, 'Budi Pemilik');
+      expect(updated.businessType, 'grosir');
+      expect(updated.address, 'Jl. Sudirman No. 9');
+      expect(updated.logoPath, '/tmp/logo_b-1_123.jpg');
+      expect((await store.read())?.session, updated);
+
+      final bizRow = await db.businessDao.getById('b-1');
+      expect(bizRow?.name, 'Toko Maju Berkah');
+      expect(bizRow?.businessType, 'grosir');
+      expect(bizRow?.address, 'Jl. Sudirman No. 9');
+      expect(bizRow?.logoPath, '/tmp/logo_b-1_123.jpg');
+
+      // Validasi nama kosong ditolak.
+      await expectLater(
+        repo.updateProfile(const UpdateProfileInput(userName: '  ', businessName: '')),
+        throwsA(isA<ValidationException>()),
+      );
+
+      // Logout lalu login ulang -> logoPath lokal tetap dipertahankan di perangkat.
+      await repo.logout();
+      final relogged = await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+      expect(relogged.logoPath, '/tmp/logo_b-1_123.jpg');
+    },
+  );
+
+  test('updateProfile menolak peran STAFF dengan ForbiddenException', () async {
+    await store.save(
+      const StoredSession(
+        token: 'staff.jwt',
+        session: AuthSession(
+          userId: 'u-staff',
+          userName: 'Rina Staf',
+          businessId: 'b-1',
+          businessCode: 'TMJ01',
+          businessName: 'Toko Maju',
+          role: UserRole.staff,
+        ),
+      ),
+    );
+    final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: '{"success":true}'));
+    final repo = createRepo(adapter);
+    addTearDown(repo.dispose);
+
+    await expectLater(
+      repo.updateProfile(const UpdateProfileInput(userName: 'Rina', businessName: 'Toko Baru')),
+      throwsA(isA<ForbiddenException>()),
+    );
+  });
 }

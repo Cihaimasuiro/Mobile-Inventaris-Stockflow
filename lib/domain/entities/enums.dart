@@ -89,7 +89,8 @@ enum AuditAction {
   productUnarchived('PRODUCT_UNARCHIVED', 'Aktifkan Produk'),
   stockIn('STOCK_IN', 'Barang Masuk'),
   stockOut('STOCK_OUT', 'Barang Keluar'),
-  reportExported('REPORT_EXPORTED', 'Ekspor Laporan');
+  reportExported('REPORT_EXPORTED', 'Ekspor Laporan'),
+  profileUpdated('PROFILE_UPDATED', 'Ubah Profil');
 
   const AuditAction(this.wire, this.label);
   final String wire;

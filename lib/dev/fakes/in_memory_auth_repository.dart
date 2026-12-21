@@ -53,6 +53,8 @@ class InMemoryAuthRepository implements AuthRepository {
       businessId: _backend.ids.newId(),
       businessCode: input.businessCode,
       businessName: input.businessName.trim(),
+      businessType: input.businessType?.trim().isEmpty ?? true ? null : input.businessType!.trim(),
+      address: input.address?.trim().isEmpty ?? true ? null : input.address!.trim(),
     );
     _backend.session = session;
     _backend.notify();
@@ -63,5 +65,46 @@ class InMemoryAuthRepository implements AuthRepository {
   Future<void> logout() async {
     _backend.session = null;
     _backend.notify();
+  }
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) async {
+    final current = _backend.session;
+    if (current == null) {
+      throw const UnauthorizedException('Sesi tidak aktif. Silakan masuk kembali.');
+    }
+    if (!current.canEditProfile) {
+      throw const ForbiddenException('Hanya Owner yang dapat mengubah profil toko.');
+    }
+    final trimmedUser = input.userName.trim();
+    final trimmedBiz = input.businessName.trim();
+    final trimmedType = input.businessType?.trim();
+    final trimmedAddress = input.address?.trim();
+    final errors = <String, String>{
+      if (trimmedUser.isEmpty)
+        'userName': 'Nama pemilik wajib diisi.'
+      else if (trimmedUser.length > 100)
+        'userName': 'Nama pemilik maksimal 100 karakter.',
+      if (trimmedBiz.isEmpty)
+        'businessName': 'Nama toko wajib diisi.'
+      else if (trimmedBiz.length > 120)
+        'businessName': 'Nama toko maksimal 120 karakter.',
+      if (trimmedType != null && trimmedType.length > 60) 'businessType': 'Jenis usaha maksimal 60 karakter.',
+      if (trimmedAddress != null && trimmedAddress.length > 300) 'address': 'Alamat toko maksimal 300 karakter.',
+    };
+    if (errors.isNotEmpty) throw ValidationException(errors);
+
+    final updated = current.copyWith(
+      userName: trimmedUser,
+      businessName: trimmedBiz,
+      businessType: (trimmedType == null || trimmedType.isEmpty) ? null : trimmedType,
+      address: (trimmedAddress == null || trimmedAddress.isEmpty) ? null : trimmedAddress,
+      logoPath: input.updateLogo
+          ? ((input.logoPath == null || input.logoPath!.trim().isEmpty) ? null : input.logoPath!.trim())
+          : current.logoPath,
+    );
+    _backend.session = updated;
+    _backend.notify();
+    return updated;
   }
 }

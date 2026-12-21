@@ -47,6 +47,9 @@ class _FailingAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async => throw StateError('storage locked');
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) => throw UnimplementedError();
 }
 
 class _FailingSyncRepository implements SyncRepository {

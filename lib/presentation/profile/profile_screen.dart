@@ -4,17 +4,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
+import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
 import 'package:stokflow/core/router/app_router.dart';
+import 'package:stokflow/core/storage/store_logo_storage.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
+import 'package:stokflow/presentation/auth/auth_screen.dart';
 import 'package:stokflow/presentation/auth/logout_flow.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
-import 'package:stokflow/presentation/shared/product_monogram.dart';
+import 'package:stokflow/presentation/shared/form_error_banner.dart';
+import 'package:stokflow/presentation/shared/store_avatar.dart';
 import 'package:stokflow/presentation/shared/sync_status_line.dart';
 
 /// Layar Profil Bisnis & Pengaturan Akun (PRD Sec 10.2 & 15, FR-02, FR-03, FR-19, FR-20).
@@ -29,6 +34,160 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _checkingUpdate = false;
+  bool _updatingLogo = false;
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
+  }
+
+  Future<void> _openLogoPickerSheet(AuthSession session) async {
+    if (!session.canEditProfile || _updatingLogo) return;
+    final hasLogo = session.logoPath != null && session.logoPath!.trim().isNotEmpty;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            key: const Key('profile-logo-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Foto Profil / Logo Toko',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 6),
+              ListTile(
+                key: const Key('logo-pick-gallery'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.photo_library_outlined, size: 20, color: AppColors.ink),
+                title: const Text(
+                  'Pilih dari Galeri',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: AppColors.ink),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('gallery'),
+              ),
+              ListTile(
+                key: const Key('logo-pick-camera'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.camera_alt_outlined, size: 20, color: AppColors.ink),
+                title: const Text(
+                  'Ambil dari Kamera',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: AppColors.ink),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('camera'),
+              ),
+              if (hasLogo)
+                ListTile(
+                  key: const Key('logo-remove'),
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: const Icon(Icons.delete_outline, size: 20, color: AppColors.error),
+                  title: const Text(
+                    'Hapus Foto Profil',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.error),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop('remove'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    setState(() => _updatingLogo = true);
+    try {
+      final logoService = ref.read(storeLogoServiceProvider);
+      final authRepo = ref.read(authRepositoryProvider);
+      if (choice == 'remove') {
+        await logoService.deleteLogo(businessId: session.businessId, currentPath: session.logoPath);
+        await authRepo.updateProfile(
+          UpdateProfileInput(
+            userName: session.userName,
+            businessName: session.businessName,
+            businessType: session.businessType,
+            address: session.address,
+            logoPath: null,
+            updateLogo: true,
+          ),
+        );
+        await ref
+            .read(auditLogRepositoryProvider)
+            .record(
+              action: AuditAction.profileUpdated,
+              entityType: 'BUSINESS',
+              entityId: session.businessId,
+              summary: 'Hapus logo toko ${session.businessName}',
+            );
+        _showSnack('Logo toko dihapus.');
+      } else {
+        final source = choice == 'camera' ? StoreLogoSource.camera : StoreLogoSource.gallery;
+        final savedPath = await logoService.pickAndSaveLogo(businessId: session.businessId, source: source);
+        if (savedPath == null || !mounted) return;
+        await authRepo.updateProfile(
+          UpdateProfileInput(
+            userName: session.userName,
+            businessName: session.businessName,
+            businessType: session.businessType,
+            address: session.address,
+            logoPath: savedPath,
+            updateLogo: true,
+          ),
+        );
+        await ref
+            .read(auditLogRepositoryProvider)
+            .record(
+              action: AuditAction.profileUpdated,
+              entityType: 'BUSINESS',
+              entityId: session.businessId,
+              summary: 'Ubah logo toko ${session.businessName}',
+            );
+        _showSnack('Logo toko diperbarui.');
+      }
+    } on Object catch (e) {
+      _showSnack(messageOf(e));
+    } finally {
+      if (mounted) setState(() => _updatingLogo = false);
+    }
+  }
+
+  Future<void> _openEditProfileSheet(AuthSession session) async {
+    if (!session.canEditProfile) return;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => _EditProfileSheet(
+        session: session,
+        onSave: (input) async {
+          final updated = await ref.read(authRepositoryProvider).updateProfile(input);
+          await ref
+              .read(auditLogRepositoryProvider)
+              .record(
+                action: AuditAction.profileUpdated,
+                entityType: 'BUSINESS',
+                entityId: updated.businessId,
+                summary: 'Ubah profil toko ${updated.businessName}',
+              );
+        },
+      ),
+    );
+    if (saved == true && mounted) {
+      _showSnack('Profil toko diperbarui.');
+    }
+  }
 
   Future<void> _runSyncAction(Future<void> Function() action) async {
     try {
@@ -245,6 +404,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     child: _StoreIdentityCard(
                       session: session,
                       isInactive: summary?.issue == SyncIssue.businessInactive,
+                      onChangeLogo: session.canEditProfile ? () => _openLogoPickerSheet(session) : null,
+                      onEditProfile: session.canEditProfile ? () => _openEditProfileSheet(session) : null,
                     ),
                   ),
                 ),
@@ -312,16 +473,30 @@ class _SectionHeading extends StatelessWidget {
   }
 }
 
+String? _businessTypeLabel(String? raw) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  for (final item in kBusinessTypes) {
+    if (item.$1 == trimmed) return item.$2;
+  }
+  return trimmed;
+}
+
 class _StoreIdentityCard extends StatelessWidget {
-  const _StoreIdentityCard({required this.session, required this.isInactive});
+  const _StoreIdentityCard({required this.session, required this.isInactive, this.onChangeLogo, this.onEditProfile});
 
   final AuthSession session;
   final bool isInactive;
+  final VoidCallback? onChangeLogo;
+  final VoidCallback? onEditProfile;
 
   @override
   Widget build(BuildContext context) {
     final dotColor = isInactive ? AppColors.error : AppColors.primary;
     final statusColor = isInactive ? AppColors.error : AppColors.primaryText;
+    final typeLabel = _businessTypeLabel(session.businessType);
+    final address = session.address?.trim();
+    final extraParts = [?typeLabel, if (address != null && address.isNotEmpty) address];
 
     return Container(
       key: const Key('profile-store-card'),
@@ -334,7 +509,15 @@ class _StoreIdentityCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          ProductMonogram(name: session.businessName, size: 52, borderRadius: 14, twoLetter: true),
+          StoreAvatar(
+            name: session.businessName,
+            logoPath: session.logoPath,
+            size: 54,
+            borderRadius: 14,
+            onTap: onChangeLogo,
+            buttonKey: const Key('profile-change-logo'),
+            showEditIndicator: onChangeLogo != null,
+          ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -362,6 +545,16 @@ class _StoreIdentityCard extends StatelessWidget {
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
+                if (extraParts.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    extraParts.join(' · '),
+                    key: const Key('profile-business-meta'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                ],
                 const SizedBox(height: 6),
                 Row(
                   key: const Key('profile-business-status'),
@@ -382,7 +575,217 @@ class _StoreIdentityCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onEditProfile != null)
+            IconButton(
+              key: const Key('profile-edit-button'),
+              tooltip: 'Ubah profil toko',
+              onPressed: onEditProfile,
+              constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.edit_outlined, size: 19, color: AppColors.muted),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _EditProfileSheet extends StatefulWidget {
+  const _EditProfileSheet({required this.session, required this.onSave});
+
+  final AuthSession session;
+  final Future<void> Function(UpdateProfileInput input) onSave;
+
+  @override
+  State<_EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends State<_EditProfileSheet> {
+  late final TextEditingController _businessName;
+  late final TextEditingController _userName;
+  late final TextEditingController _address;
+  String? _businessType;
+  bool _saving = false;
+  Map<String, String> _fieldErrors = const {};
+  String? _formError;
+
+  @override
+  void initState() {
+    super.initState();
+    _businessName = TextEditingController(text: widget.session.businessName);
+    _userName = TextEditingController(text: widget.session.userName);
+    _address = TextEditingController(text: widget.session.address ?? '');
+    final initialType = widget.session.businessType?.trim();
+    _businessType = kBusinessTypes.any((e) => e.$1 == initialType) ? initialType : null;
+  }
+
+  @override
+  void dispose() {
+    _businessName.dispose();
+    _userName.dispose();
+    _address.dispose();
+    super.dispose();
+  }
+
+  void _clearFieldError(String key) {
+    if (!_fieldErrors.containsKey(key) && _formError == null) return;
+    setState(() {
+      _fieldErrors = Map<String, String>.of(_fieldErrors)..remove(key);
+      _formError = null;
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final trimmedBiz = _businessName.text.trim();
+    final trimmedUser = _userName.text.trim();
+    final local = <String, String>{
+      if (trimmedBiz.isEmpty) 'businessName': 'Nama toko wajib diisi.',
+      if (trimmedUser.isEmpty) 'userName': 'Nama pemilik wajib diisi.',
+    };
+    if (local.isNotEmpty) {
+      setState(() {
+        _fieldErrors = local;
+        _formError = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _fieldErrors = const {};
+      _formError = null;
+    });
+    try {
+      await widget.onSave(
+        UpdateProfileInput(
+          userName: trimmedUser,
+          businessName: trimmedBiz,
+          businessType: _businessType,
+          address: _address.text.trim().isEmpty ? null : _address.text.trim(),
+        ),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ValidationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _fieldErrors = e.fieldErrors;
+        _formError = e.fieldErrors.isEmpty ? e.message : null;
+        _saving = false;
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _formError = messageOf(e);
+        _saving = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insetBottom = MediaQuery.viewInsetsOf(context).bottom;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, insetBottom + 16),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('edit-profile-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Ubah Profil Toko',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('edit-profile-close'),
+                    tooltip: 'Tutup',
+                    onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+                    icon: const Icon(Icons.close, size: 20, color: AppColors.muted),
+                  ),
+                ],
+              ),
+              if (_formError != null) ...[FormErrorBanner(message: _formError!), const SizedBox(height: 10)],
+              const SizedBox(height: 4),
+              TextField(
+                key: const Key('edit-profile-business-name'),
+                controller: _businessName,
+                maxLength: 120,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => _clearFieldError('businessName'),
+                decoration: InputDecoration(
+                  labelText: 'Nama Toko',
+                  counterText: '',
+                  errorText: _fieldErrors['businessName'],
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('edit-profile-user-name'),
+                controller: _userName,
+                maxLength: 100,
+                textInputAction: TextInputAction.next,
+                onChanged: (_) => _clearFieldError('userName'),
+                decoration: InputDecoration(
+                  labelText: 'Nama Pemilik',
+                  counterText: '',
+                  errorText: _fieldErrors['userName'],
+                ),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String?>(
+                key: const Key('edit-profile-business-type'),
+                initialValue: _businessType,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Jenis Usaha (opsional)'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Belum diatur')),
+                  for (final item in kBusinessTypes) DropdownMenuItem<String?>(value: item.$1, child: Text(item.$2)),
+                ],
+                onChanged: _saving ? null : (v) => setState(() => _businessType = v),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('edit-profile-address'),
+                controller: _address,
+                maxLength: 300,
+                minLines: 1,
+                maxLines: 2,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: 'Alamat Toko (opsional)',
+                  counterText: '',
+                  errorText: _fieldErrors['address'],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Kode toko ${widget.session.businessCode} tetap agar awalan nomor transaksi konsisten. Perubahan disimpan lokal di perangkat.',
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                key: const Key('edit-profile-save'),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: _saving ? null : _submit,
+                child: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                      )
+                    : const Text('Simpan Perubahan'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

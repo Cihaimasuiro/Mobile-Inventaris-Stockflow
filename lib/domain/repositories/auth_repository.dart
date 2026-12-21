@@ -16,4 +16,8 @@ abstract interface class AuthRepository {
   /// Hapus token dan sesi. TIDAK menghapus data lokal.
   /// UI membaca `SyncRepository.watchSummary()` untuk memutuskan dialog peringatan (FR-02).
   Future<void> logout();
+
+  /// Memperbarui profil toko & logo lokal untuk sesi aktif (khusus `OWNER`).
+  /// Throw: [UnauthorizedException], [ForbiddenException], [ValidationException].
+  Future<AuthSession> updateProfile(UpdateProfileInput input);
 }

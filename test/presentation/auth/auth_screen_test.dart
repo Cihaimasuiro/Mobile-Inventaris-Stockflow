@@ -35,6 +35,9 @@ class _ThrowingAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async {}
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) async => throw error;
 }
 
 class _RecordingAuthRepository implements AuthRepository {
@@ -60,6 +63,9 @@ class _RecordingAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async {}
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) => throw UnimplementedError();
 }
 
 Future<void> _enter(WidgetTester tester, String key, String text) async {

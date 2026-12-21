@@ -27,7 +27,8 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
   - Katalog produk offline-first (< 0,5 detik), pemindai barcode kamera (`mobile_scanner`), arsip lunak & aktifkan kembali (*unarchive*), kategori produk, serta filter **Semua / Tersedia / Habis** dan **Kategori**.
   - Transaksi **Barang Masuk (`STOCK_IN`)** & **Barang Keluar (`STOCK_OUT`)** multi-item dengan proteksi anti-stok-minus atomik dan `unit_cost_snapshot` historis, plus pencarian & filter rentang tanggal di Riwayat.
   - **Laporan & Nilai Aset (`/reports`)** (Total Nilai Modal Aset, Potensi Nilai Jual, Estimasi Margin, ringkasan per kategori) serta **Ekspor CSV** (RFC 4180 + UTF-8 BOM + proteksi formula injection OWASP CWE-1236) via Bagikan/Salin.
-  - **Proteksi Peran RBAC (`OWNER` vs `STAFF`)**, **Jejak Audit Aktivitas (`/audit-logs`)**, migrasi skema Drift lokal `v1 → v2` teruji otomatis, serta **Diagnostik Aplikasi** ter-sanitasi (`ErrorReporter`, zero token/PII).
+  - **Logo Toko / Foto Profil & Edit Profil Toko:** Pemilik (`OWNER`) dapat memilih atau mengambil foto logo toko (galeri/kamera, kompresi native 512px, terisolasi lokal per `business_id`, tampil di Beranda & Profil Bisnis) serta mengubah nama toko, nama pemilik, jenis usaha, dan alamat toko (dengan migrasi skema Drift lokal `v1 → v3` teruji otomatis).
+  - **Proteksi Peran RBAC (`OWNER` vs `STAFF`)**, **Jejak Audit Aktivitas (`/audit-logs`)**, serta **Diagnostik Aplikasi** ter-sanitasi (`ErrorReporter`, zero token/PII).
 
 ### Changed
 - **Gerbang Rilis Stabil CI (`.github/workflows/release.yml` & `docs/RELEASE_POLICY.md`):** setiap tag stabil tanpa akhiran `-alpha`/`-beta`/`-rc` (termasuk `v0.2.0` dan `v1.0.0+`) kini wajib berasal dari branch `main`, memakai keystore rilis tetap (`signed_with_release_key: true`), dan diterbitkan sebagai rilis **Latest** non-prerelease.

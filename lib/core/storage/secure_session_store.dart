@@ -48,6 +48,9 @@ class SecureSessionStore implements SessionStore {
           businessCode: map['businessCode'] as String,
           businessName: map['businessName'] as String,
           role: UserRole.fromWire(map['role'] as String?),
+          businessType: map['businessType'] as String?,
+          address: map['address'] as String?,
+          logoPath: map['logoPath'] as String?,
         ),
       );
     } on Object {
@@ -73,6 +76,9 @@ class SecureSessionStore implements SessionStore {
       'businessCode': stored.session.businessCode,
       'businessName': stored.session.businessName,
       'role': stored.session.role.wire,
+      'businessType': stored.session.businessType,
+      'address': stored.session.address,
+      'logoPath': stored.session.logoPath,
     }),
   );
 

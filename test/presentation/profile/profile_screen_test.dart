@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,30 +9,61 @@ import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/router/app_router.dart';
+import 'package:stokflow/core/storage/store_logo_storage.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/update/app_update_checker.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/dev/fakes/fake_backend.dart';
+import 'package:stokflow/dev/fakes/in_memory_audit_log_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_auth_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
+import 'package:stokflow/domain/repositories/audit_log_repository.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/domain/repositories/sync_repository.dart';
 import 'package:stokflow/presentation/profile/profile_screen.dart';
 import 'package:stokflow/presentation/shared/product_monogram.dart';
+
+/// PNG 1x1 transparan valid untuk menguji render `Image.file` pada widget test.
+final List<int> _tinyPngBytes = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);
+
+class _FakeStoreLogoService implements StoreLogoService {
+  _FakeStoreLogoService(this.nextPickedPath);
+
+  String? nextPickedPath;
+  StoreLogoSource? lastSource;
+  int deleteCalls = 0;
+
+  @override
+  Future<String?> pickAndSaveLogo({required String businessId, required StoreLogoSource source}) async {
+    lastSource = source;
+    return nextPickedPath;
+  }
+
+  @override
+  Future<void> deleteLogo({required String businessId, String? currentPath}) async {
+    deleteCalls++;
+  }
+}
 
 class _StubAuthRepository implements AuthRepository {
   _StubAuthRepository(this.session);
 
   AuthSession? session;
   int logoutCalls = 0;
+  final StreamController<AuthSession?> _controller = StreamController<AuthSession?>.broadcast();
 
   @override
-  Stream<AuthSession?> watchSession() => Stream.value(session);
+  Stream<AuthSession?> watchSession() async* {
+    yield session;
+    yield* _controller.stream;
+  }
 
   @override
   Future<AuthSession> login({required String identifier, required String password}) => throw UnimplementedError();
@@ -42,7 +75,25 @@ class _StubAuthRepository implements AuthRepository {
   Future<void> logout() async {
     logoutCalls++;
     session = null;
+    _controller.add(null);
   }
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) async {
+    final current = session!;
+    final updated = current.copyWith(
+      userName: input.userName.trim(),
+      businessName: input.businessName.trim(),
+      businessType: input.businessType,
+      address: input.address,
+      logoPath: input.updateLogo ? input.logoPath : current.logoPath,
+    );
+    session = updated;
+    _controller.add(updated);
+    return updated;
+  }
+
+  void dispose() => unawaited(_controller.close());
 }
 
 class _StubSyncRepository implements SyncRepository {
@@ -102,6 +153,8 @@ Future<void> _pumpProfile(
   AuthRepository? authRepo,
   SyncRepository? syncRepo,
   AppUpdateChecker? updateChecker,
+  StoreLogoService? logoService,
+  AuditLogRepository? auditRepo,
   Size surfaceSize = const Size(390, 844),
 }) async {
   tester.view
@@ -109,6 +162,10 @@ Future<void> _pumpProfile(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
+  final ownedAuth = authRepo == null ? _StubAuthRepository(session) : null;
+  if (ownedAuth != null) {
+    addTearDown(ownedAuth.dispose);
+  }
   final ownedSync = syncRepo == null ? _StubSyncRepository(summary) : null;
   if (ownedSync != null) {
     addTearDown(ownedSync.dispose);
@@ -118,9 +175,11 @@ Future<void> _pumpProfile(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        authRepositoryProvider.overrideWithValue(authRepo ?? _StubAuthRepository(session)),
+        authRepositoryProvider.overrideWithValue(authRepo ?? ownedAuth!),
         syncRepositoryProvider.overrideWithValue(effectiveSync),
         if (updateChecker != null) appUpdateCheckerProvider.overrideWithValue(updateChecker),
+        if (logoService != null) storeLogoServiceProvider.overrideWithValue(logoService),
+        if (auditRepo != null) auditLogRepositoryProvider.overrideWithValue(auditRepo),
       ],
       child: MaterialApp(theme: buildAppTheme(), home: const ProfileScreen()),
     ),
@@ -416,6 +475,105 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Aplikasi sudah menggunakan versi terbaru.'), findsOneWidget);
+    });
+  });
+
+  group('Logo Toko & Ubah Profil Toko', () {
+    testWidgets('OWNER dapat mengubah dan menghapus foto profil / logo toko serta tercatat di audit log', (
+      tester,
+    ) async {
+      final tempDir = Directory.systemTemp.createTempSync('stokflow_profile_widget_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final logoFile = File('${tempDir.path}${Platform.pathSeparator}logo_demo.png')..writeAsBytesSync(_tinyPngBytes);
+
+      final backend = FakeBackend()..session = kDemoSession;
+      final authRepo = InMemoryAuthRepository(backend);
+      final auditRepo = InMemoryAuditLogRepository(backend, backend.requireSession);
+      final logoService = _FakeStoreLogoService(logoFile.path);
+
+      await _pumpProfile(tester, authRepo: authRepo, logoService: logoService, auditRepo: auditRepo);
+
+      expect(find.byType(ProductMonogram), findsOneWidget);
+      expect(find.byKey(const Key('store-avatar-image')), findsNothing);
+
+      // Pilih foto dari galeri.
+      await tester.tap(find.byKey(const Key('profile-change-logo')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('profile-logo-sheet')), findsOneWidget);
+      expect(find.byKey(const Key('logo-remove')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('logo-pick-gallery')));
+      await tester.pumpAndSettle();
+
+      expect(logoService.lastSource, StoreLogoSource.gallery);
+      expect(backend.session?.logoPath, logoFile.path);
+      expect(find.byKey(const Key('store-avatar-image')), findsOneWidget);
+      expect(find.text('Logo toko diperbarui.'), findsOneWidget);
+
+      // Hapus foto profil.
+      await tester.tap(find.byKey(const Key('profile-change-logo')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('logo-remove')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('logo-remove')));
+      await tester.pumpAndSettle();
+
+      expect(logoService.deleteCalls, 1);
+      expect(backend.session?.logoPath, isNull);
+      expect(find.byType(ProductMonogram), findsOneWidget);
+      expect(find.text('Logo toko dihapus.'), findsOneWidget);
+      expect(backend.auditLogs.where((l) => l.action == AuditAction.profileUpdated).length, 2);
+    });
+
+    testWidgets('OWNER dapat mengubah nama toko, pemilik, jenis usaha, dan alamat toko', (tester) async {
+      final backend = FakeBackend()..session = kDemoSession;
+      final authRepo = InMemoryAuthRepository(backend);
+      final auditRepo = InMemoryAuditLogRepository(backend, backend.requireSession);
+
+      await _pumpProfile(tester, authRepo: authRepo, auditRepo: auditRepo);
+
+      await tester.tap(find.byKey(const Key('profile-edit-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('edit-profile-sheet')), findsOneWidget);
+
+      // Validasi saat nama toko dikosongkan.
+      await tester.enterText(find.byKey(const Key('edit-profile-business-name')), '   ');
+      await tester.tap(find.byKey(const Key('edit-profile-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Nama toko wajib diisi.'), findsOneWidget);
+
+      // Isi data valid lalu simpan.
+      await tester.enterText(find.byKey(const Key('edit-profile-business-name')), 'Warung Berkah');
+      await tester.enterText(find.byKey(const Key('edit-profile-user-name')), 'Siti Aminah');
+      await tester.enterText(find.byKey(const Key('edit-profile-address')), 'Jl. Mawar No. 12');
+      await tester.tap(find.byKey(const Key('edit-profile-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('edit-profile-sheet')), findsNothing);
+      expect(find.text('Warung Berkah'), findsOneWidget);
+      expect(find.text('Kode TMJ01 · Siti Aminah (Owner)'), findsOneWidget);
+      expect(find.byKey(const Key('profile-business-meta')), findsOneWidget);
+      expect(find.text('Jl. Mawar No. 12'), findsOneWidget);
+      expect(find.text('Profil toko diperbarui.'), findsOneWidget);
+      expect(backend.auditLogs.single.action, AuditAction.profileUpdated);
+    });
+
+    testWidgets('RBAC: peran STAFF tidak melihat tombol ubah foto maupun ubah profil toko', (tester) async {
+      const staffSession = AuthSession(
+        userId: 'u-staff',
+        userName: 'Rina Staf',
+        businessId: 'demo-biz',
+        businessCode: 'TMJ01',
+        businessName: 'Toko Maju Jaya',
+        role: UserRole.staff,
+      );
+
+      await _pumpProfile(tester, session: staffSession);
+
+      expect(find.byKey(const Key('profile-edit-button')), findsNothing);
+      expect(find.byKey(const Key('profile-change-logo')), findsNothing);
     });
   });
 }

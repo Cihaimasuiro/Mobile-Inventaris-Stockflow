@@ -69,6 +69,9 @@ class _StaticAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async {}
+
+  @override
+  Future<AuthSession> updateProfile(UpdateProfileInput input) async => _session;
 }
 
 class _DriftUiHarness {

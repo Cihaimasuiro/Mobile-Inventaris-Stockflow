@@ -10,6 +10,7 @@ import '../../domain/repositories/product_repository.dart';
 import '../../domain/repositories/sync_repository.dart';
 import '../../domain/repositories/transaction_repository.dart';
 import '../observability/error_reporter.dart';
+import '../storage/store_logo_storage.dart';
 import '../update/app_update_checker.dart';
 import '../utils/report_sharer.dart';
 
@@ -58,3 +59,6 @@ final syncSummaryProvider = StreamProvider<SyncSummary>((ref) => ref.watch(syncR
 
 /// Pemeriksa pembaruan rilis berbasis `version.json` GitHub Releases.
 final appUpdateCheckerProvider = Provider<AppUpdateChecker>((ref) => HttpAppUpdateChecker());
+
+/// Layanan pemilihan & penyimpanan lokal logo toko terisolasi per `businessId`.
+final storeLogoServiceProvider = Provider<StoreLogoService>((ref) => DeviceStoreLogoService());

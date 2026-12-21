@@ -59,3 +59,25 @@ class RegisterInput {
   final String? businessType;
   final String? address;
 }
+
+/// Input pembaruan profil toko & logo toko (offline-first, khusus Owner).
+/// Kode toko (`businessCode`) sengaja tidak dapat diubah karena menjadi prefix nomor transaksi.
+class UpdateProfileInput {
+  const UpdateProfileInput({
+    required this.userName,
+    required this.businessName,
+    this.businessType,
+    this.address,
+    this.logoPath,
+    this.updateLogo = false,
+  });
+
+  final String userName;
+  final String businessName;
+  final String? businessType;
+  final String? address;
+
+  /// Hanya diterapkan jika [updateLogo] bernilai `true` (`null` = hapus logo).
+  final String? logoPath;
+  final bool updateLogo;
+}

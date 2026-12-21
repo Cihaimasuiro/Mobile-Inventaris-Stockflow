@@ -94,7 +94,7 @@ class _LegacyV1Database extends GeneratedDatabase {
 }
 
 void main() {
-  test('migrasi Drift v1 -> v2 mempertahankan 100% data produk/transaksi dan mengaktifkan kategori + audit_logs', () async {
+  test('migrasi Drift v1 -> v3 mempertahankan 100% data produk/transaksi dan mengaktifkan kategori, audit_logs, serta logo_path', () async {
     final tempDir = await Directory.systemTemp.createTemp('stokflow_mig_v1_v2_');
     addTearDown(() => tempDir.delete(recursive: true));
     final dbFile = File('${tempDir.path}${Platform.pathSeparator}stokflow.sqlite');
@@ -123,12 +123,29 @@ void main() {
     );
     await v1.close();
 
-    // 2. Buka file yang sama dengan AppDatabase v2 -> memicu onUpgrade(1 -> 2).
+    // 2. Buka file yang sama dengan AppDatabase v3 -> memicu onUpgrade(1 -> 3).
     final v2 = AppDatabase(NativeDatabase(dbFile));
     addTearDown(v2.close);
 
     final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(userVersion, 2);
+    expect(userVersion, 3);
+
+    // Pastikan kolom businesses.logo_path tersedia dan data bisnis v1 tetap utuh.
+    final migratedBiz = await v2.businessDao.getById('biz-1');
+    expect(migratedBiz, isNotNull);
+    expect(migratedBiz!.name, 'Toko Maju');
+    expect(migratedBiz.logoPath, isNull);
+    await v2.businessDao.upsert(
+      BusinessesCompanion.insert(
+        id: 'biz-1',
+        code: 'TMJ01',
+        name: 'Toko Maju Baru',
+        logoPath: const Value('/local/store_logos/logo_biz-1.jpg'),
+        status: BusinessStatus.active,
+        updatedAt: DateTime.utc(2026, 12, 21),
+      ),
+    );
+    expect((await v2.businessDao.getById('biz-1'))!.logoPath, '/local/store_logos/logo_biz-1.jpg');
 
     // 3. Pastikan seluruh data v1 utuh 100%.
     final migratedProduct = await v2.productDao.getById('biz-1', 'prod-1');
