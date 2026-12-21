@@ -1,6 +1,7 @@
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/datasources/local/daos/transaction_dao.dart';
 import 'package:stokflow/domain/entities/audit_log.dart';
+import 'package:stokflow/domain/entities/category.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/entities/staff_member.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
@@ -12,6 +13,7 @@ Product productFromRow(ProductRow r) => Product(
   skuBarcode: r.skuBarcode,
   name: r.name,
   category: r.category,
+  categoryId: r.categoryId,
   unit: r.unit,
   costPrice: r.costPrice,
   sellingPrice: r.sellingPrice,
@@ -31,6 +33,15 @@ StaffMember staffMemberFromRow(StaffMemberRow r) => StaffMember(
   identifier: r.identifier,
   role: r.role,
   status: r.status,
+  canViewCostPrice: r.canViewCostPrice,
+  createdAt: r.createdAt.toUtc(),
+  updatedAt: r.updatedAt.toUtc(),
+);
+
+ProductCategory categoryFromRow(CategoryRow r) => ProductCategory(
+  id: r.id,
+  businessId: r.businessId,
+  name: r.name,
   createdAt: r.createdAt.toUtc(),
   updatedAt: r.updatedAt.toUtc(),
 );

@@ -7,7 +7,9 @@ import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/dev/fakes/demo_seed.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/otp_models.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
@@ -38,6 +40,19 @@ class _ThrowingAuthRepository implements AuthRepository {
 
   @override
   Future<AuthSession> updateProfile(UpdateProfileInput input) async => throw error;
+
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) async => throw error;
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) async => throw error;
+
+  @override
+  Future<void> resetPasswordWithOtp({
+    required String destination,
+    required String code,
+    required String newPassword,
+  }) async => throw error;
 }
 
 class _RecordingAuthRepository implements AuthRepository {
@@ -66,6 +81,18 @@ class _RecordingAuthRepository implements AuthRepository {
 
   @override
   Future<AuthSession> updateProfile(UpdateProfileInput input) => throw UnimplementedError();
+
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> resetPasswordWithOtp({required String destination, required String code, required String newPassword}) =>
+      throw UnimplementedError();
 }
 
 Future<void> _enter(WidgetTester tester, String key, String text) async {

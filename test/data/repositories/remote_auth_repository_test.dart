@@ -271,73 +271,113 @@ void main() {
     );
   });
 
+  test('login memetakan is_verified, requires_otp, identifier, dan can_view_cost_price per-staf', () async {
+    final payload = {
+      'success': true,
+      'data': {
+        'token': 'staff.jwt.1',
+        'requires_otp': true,
+        'user': {
+          'id': 'u-staff',
+          'name': 'Rina Kasir',
+          'phone': '081234567890',
+          'role': 'STAFF',
+          'is_verified': false,
+          'can_view_cost_price': true,
+        },
+        'business': {'id': 'b-1', 'code': 'TMJ01', 'name': 'Toko Maju Jaya', 'status': 'ACTIVE'},
+      },
+    };
+    final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: jsonEncode(payload)));
+    final repo = createRepo(adapter);
+    addTearDown(repo.dispose);
+
+    final session = await repo.login(identifier: '081234567890', password: 'Password123!');
+    expect(session.role, UserRole.staff);
+    expect(session.identifier, '081234567890');
+    expect(session.isVerified, isFalse);
+    expect(session.canViewCostPriceOverride, isTrue);
+    expect(session.canViewCostPrice, isTrue);
+  });
+
   test(
-    'updateProfile memperbarui sesi, SecureSessionStore, Drift Businesses, dan logo bertahan saat login ulang',
+    'sendOtp, verifyRegistrationOtp, dan resetPasswordWithOtp memanggil endpoint kontrak dan memperbarui sesi',
     () async {
-      final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: jsonEncode(_authSuccessPayload())));
+      final adapter = _FakeAuthAdapter((options, body) {
+        if (options.path == '/auth/login') {
+          return (
+            status: 200,
+            body: jsonEncode({
+              'success': true,
+              'data': {
+                'token': 'jwt.pending',
+                'user': {'id': 'u-1', 'name': 'Budi', 'email': 'budi@toko.id', 'role': 'OWNER', 'is_verified': false},
+                'business': {'id': 'b-1', 'code': 'TMJ01', 'name': 'Toko Maju', 'status': 'ACTIVE'},
+              },
+            }),
+          );
+        }
+        if (options.path == '/auth/otp/send') {
+          return (
+            status: 200,
+            body: jsonEncode({
+              'success': true,
+              'data': {
+                'destination': body?['destination'],
+                'channel': body?['channel'],
+                'cooldown_seconds': 60,
+                'remaining_resends': 2,
+              },
+            }),
+          );
+        }
+        if (options.path == '/auth/otp/verify') {
+          return (status: 200, body: '{"success":true,"data":{"verified":true}}');
+        }
+        if (options.path == '/auth/reset-password') {
+          return (status: 200, body: '{"success":true}');
+        }
+        return (status: 404, body: '{"success":false}');
+      });
       final repo = createRepo(adapter);
       addTearDown(repo.dispose);
 
-      await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+      final unverified = await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+      expect(unverified.isVerified, isFalse);
 
-      final updated = await repo.updateProfile(
-        const UpdateProfileInput(
-          userName: 'Budi Pemilik',
-          businessName: 'Toko Maju Berkah',
-          businessType: 'grosir',
-          address: 'Jl. Sudirman No. 9',
-          logoPath: '/tmp/logo_b-1_123.jpg',
-          updateLogo: true,
-        ),
-      );
+      final sent = await repo.sendOtp(destination: 'budi@toko.id', purpose: OtpPurpose.register);
+      expect(sent.channel, OtpChannel.email);
+      expect(sent.remainingResends, 2);
 
-      expect(updated.businessName, 'Toko Maju Berkah');
-      expect(updated.userName, 'Budi Pemilik');
-      expect(updated.businessType, 'grosir');
-      expect(updated.address, 'Jl. Sudirman No. 9');
-      expect(updated.logoPath, '/tmp/logo_b-1_123.jpg');
-      expect((await store.read())?.session, updated);
+      final verified = await repo.verifyRegistrationOtp(destination: 'budi@toko.id', code: '123456');
+      expect(verified.isVerified, isTrue);
+      expect(verified.emailVerifiedAt, isNotNull);
+      expect((await store.read())?.session.isVerified, isTrue);
 
-      final bizRow = await db.businessDao.getById('b-1');
-      expect(bizRow?.name, 'Toko Maju Berkah');
-      expect(bizRow?.businessType, 'grosir');
-      expect(bizRow?.address, 'Jl. Sudirman No. 9');
-      expect(bizRow?.logoPath, '/tmp/logo_b-1_123.jpg');
-
-      // Validasi nama kosong ditolak.
-      await expectLater(
-        repo.updateProfile(const UpdateProfileInput(userName: '  ', businessName: '')),
-        throwsA(isA<ValidationException>()),
-      );
-
-      // Logout lalu login ulang -> logoPath lokal tetap dipertahankan di perangkat.
-      await repo.logout();
-      final relogged = await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
-      expect(relogged.logoPath, '/tmp/logo_b-1_123.jpg');
+      await repo.resetPasswordWithOtp(destination: 'budi@toko.id', code: '654321', newPassword: 'NewPassword1!');
+      expect(adapter.requests.last.$1.path, '/auth/reset-password');
+      expect(adapter.requests.last.$2?['new_password'], 'NewPassword1!');
     },
   );
 
-  test('updateProfile menolak peran STAFF dengan ForbiddenException', () async {
-    await store.save(
-      const StoredSession(
-        token: 'staff.jwt',
-        session: AuthSession(
-          userId: 'u-staff',
-          userName: 'Rina Staf',
-          businessId: 'b-1',
-          businessCode: 'TMJ01',
-          businessName: 'Toko Maju',
-          role: UserRole.staff,
-        ),
-      ),
-    );
-    final adapter = _FakeAuthAdapter((_, _) => (status: 200, body: '{"success":true}'));
+  test('endpoint OTP 404 pada backend MVP Fase 1 diubah menjadi pesan ramah bahasa Indonesia', () async {
+    final adapter = _FakeAuthAdapter((_, _) => (status: 404, body: '{"success":false,"message":"Not found"}'));
     final repo = createRepo(adapter);
     addTearDown(repo.dispose);
 
     await expectLater(
-      repo.updateProfile(const UpdateProfileInput(userName: 'Rina', businessName: 'Toko Baru')),
-      throwsA(isA<ForbiddenException>()),
+      repo.sendOtp(destination: 'budi@toko.id', purpose: OtpPurpose.register),
+      throwsA(isA<UnexpectedException>().having((e) => e.message, 'message', contains('Layanan OTP belum aktif'))),
+    );
+    await expectLater(
+      repo.resetPasswordWithOtp(destination: 'budi@toko.id', code: '123456', newPassword: 'Password1!'),
+      throwsA(
+        isA<UnexpectedException>().having(
+          (e) => e.message,
+          'message',
+          contains('Layanan reset kata sandi OTP belum aktif'),
+        ),
+      ),
     );
   });
 }

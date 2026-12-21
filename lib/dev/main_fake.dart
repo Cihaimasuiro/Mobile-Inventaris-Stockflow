@@ -7,6 +7,7 @@ import 'fakes/demo_seed.dart';
 import 'fakes/fake_backend.dart';
 import 'fakes/in_memory_audit_log_repository.dart';
 import 'fakes/in_memory_auth_repository.dart';
+import 'fakes/in_memory_category_repository.dart';
 import 'fakes/in_memory_product_repository.dart';
 import 'fakes/in_memory_staff_repository.dart';
 import 'fakes/in_memory_sync_repository.dart';
@@ -31,6 +32,7 @@ Future<void> main() async {
         transactionRepositoryProvider.overrideWithValue(InMemoryTransactionRepository(backend, backend.requireSession)),
         auditLogRepositoryProvider.overrideWithValue(InMemoryAuditLogRepository(backend, backend.requireSession)),
         staffRepositoryProvider.overrideWithValue(InMemoryStaffRepository(backend, backend.requireSession)),
+        categoryRepositoryProvider.overrideWithValue(InMemoryCategoryRepository(backend, backend.requireSession)),
         syncRepositoryProvider.overrideWithValue(InMemorySyncRepository(backend, backend.requireSession)),
       ],
       child: const StokflowApp(),

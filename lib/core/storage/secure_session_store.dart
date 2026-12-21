@@ -48,6 +48,11 @@ class SecureSessionStore implements SessionStore {
           businessCode: map['businessCode'] as String,
           businessName: map['businessName'] as String,
           role: UserRole.fromWire(map['role'] as String?),
+          identifier: map['identifier'] as String?,
+          isVerified: map['isVerified'] is bool ? map['isVerified'] as bool : true,
+          emailVerifiedAt: _parseIsoDate(map['emailVerifiedAt']),
+          phoneVerifiedAt: _parseIsoDate(map['phoneVerifiedAt']),
+          canViewCostPriceOverride: map['canViewCostPriceOverride'] as bool?,
           businessType: map['businessType'] as String?,
           address: map['address'] as String?,
           logoPath: map['logoPath'] as String?,
@@ -65,6 +70,9 @@ class SecureSessionStore implements SessionStore {
     }
   }
 
+  static DateTime? _parseIsoDate(Object? raw) =>
+      raw is String && raw.isNotEmpty ? DateTime.tryParse(raw)?.toUtc() : null;
+
   @override
   Future<void> save(StoredSession stored) => _storage.write(
     key: storageKey,
@@ -76,6 +84,11 @@ class SecureSessionStore implements SessionStore {
       'businessCode': stored.session.businessCode,
       'businessName': stored.session.businessName,
       'role': stored.session.role.wire,
+      'identifier': stored.session.identifier,
+      'isVerified': stored.session.isVerified,
+      'emailVerifiedAt': stored.session.emailVerifiedAt?.toUtc().toIso8601String(),
+      'phoneVerifiedAt': stored.session.phoneVerifiedAt?.toUtc().toIso8601String(),
+      'canViewCostPriceOverride': stored.session.canViewCostPriceOverride,
       'businessType': stored.session.businessType,
       'address': stored.session.address,
       'logoPath': stored.session.logoPath,

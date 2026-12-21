@@ -1,9 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
+import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/transaction_number.dart';
@@ -242,6 +244,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                       ),
                     ),
+                    if (!register)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          key: const Key('auth-forgot-password'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.primaryText,
+                            minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          onPressed: _submitting ? null : () => context.push(AppRoutes.forgotPassword),
+                          child: const Text('Lupa kata sandi?'),
+                        ),
+                      ),
                     if (register) ...[
                       const SizedBox(height: 14),
                       _LabeledField(

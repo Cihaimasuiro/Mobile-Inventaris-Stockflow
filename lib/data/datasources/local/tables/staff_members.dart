@@ -13,6 +13,7 @@ class StaffMembers extends Table {
   TextColumn get identifier => text()();
   TextColumn get role => text().map(const UserRoleConverter())();
   TextColumn get status => text().map(const StaffStatusConverter())();
+  BoolColumn get canViewCostPrice => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 

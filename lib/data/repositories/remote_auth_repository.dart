@@ -11,6 +11,7 @@ import 'package:stokflow/core/utils/transaction_number.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/otp_models.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 
 /// Implementasi [AuthRepository] terhadap Stockflow REST API (`/api/auth/*`) dengan
@@ -120,7 +121,7 @@ class RemoteAuthRepository implements AuthRepository {
       () => _dio.post<Map<String, dynamic>>('/auth/login', data: {'identifier': trimmedId, 'password': password}),
     );
 
-    return _persistAuthResponse(response.data);
+    return _persistAuthResponse(response.data, fallbackIdentifier: trimmedId);
   }
 
   @override
@@ -157,7 +158,7 @@ class RemoteAuthRepository implements AuthRepository {
       ),
     );
 
-    return _persistAuthResponse(response.data);
+    return _persistAuthResponse(response.data, fallbackIdentifier: trimmedId);
   }
 
   @override
@@ -239,6 +240,111 @@ class RemoteAuthRepository implements AuthRepository {
     return updatedSession;
   }
 
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) async {
+    final trimmed = destination.trim();
+    if (trimmed.isEmpty) {
+      throw ValidationException({'destination': 'Email atau nomor HP wajib diisi.'});
+    }
+    final channel = OtpChannel.fromDestination(trimmed);
+    try {
+      final response = await guardApi(
+        () => _dio.post<Map<String, dynamic>>(
+          '/auth/otp/send',
+          data: {'destination': trimmed, 'channel': channel.wire, 'purpose': purpose.wire},
+        ),
+      );
+      final data = _asMap(response.data?['data']);
+      final expiresAt =
+          _readDateTime(data, 'expires_at', 'expiresAt') ?? clock.now().toUtc().add(const Duration(minutes: 5));
+      return OtpSendResult(
+        destination: _normalizeOptional(_readString(data, 'destination')) ?? trimmed,
+        channel: _readString(data, 'channel') != null ? OtpChannel.fromWire(_readString(data, 'channel')) : channel,
+        purpose: purpose,
+        expiresAt: expiresAt,
+        cooldownSeconds: _readInt(data, 'cooldown_seconds', 'cooldownSeconds') ?? 60,
+        remainingResends: _readInt(data, 'remaining_resends', 'remainingResends') ?? 3,
+      );
+    } on NotFoundException {
+      throw const UnexpectedException('Layanan OTP belum aktif di server saat ini.');
+    }
+  }
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) async {
+    final trimmedDest = destination.trim();
+    final trimmedCode = code.trim();
+    final errors = <String, String>{
+      if (trimmedDest.isEmpty) 'destination': 'Email atau nomor HP wajib diisi.',
+      if (!RegExp(r'^\d{6}$').hasMatch(trimmedCode)) 'code': 'Masukkan 6 digit kode OTP.',
+    };
+    if (errors.isNotEmpty) throw ValidationException(errors);
+
+    try {
+      final response = await guardApi(
+        () => _dio.post<Map<String, dynamic>>(
+          '/auth/otp/verify',
+          data: {'destination': trimmedDest, 'code': trimmedCode, 'purpose': OtpPurpose.register.wire},
+        ),
+      );
+      final data = _asMap(response.data?['data']);
+      if (_readString(data, 'token') != null && data['user'] is Map && data['business'] is Map) {
+        return await _persistAuthResponse(response.data, fallbackIdentifier: trimmedDest, forceVerified: true);
+      }
+
+      await _ensureLoaded();
+      final stored = _cached;
+      if (stored == null) {
+        throw const UnauthorizedException('Sesi tidak aktif. Silakan masuk kembali.');
+      }
+      final now = clock.now().toUtc();
+      final isEmail = trimmedDest.contains('@');
+      final verified = stored.session.copyWith(
+        identifier: trimmedDest,
+        isVerified: true,
+        emailVerifiedAt: isEmail ? now : stored.session.emailVerifiedAt,
+        phoneVerifiedAt: isEmail ? stored.session.phoneVerifiedAt : now,
+      );
+      final nextStored = StoredSession(token: stored.token, session: verified);
+      await _store.save(nextStored);
+      _cached = nextStored;
+      _loaded = true;
+      if (!_disposed && !_controller.isClosed) {
+        _controller.add(verified);
+      }
+      return verified;
+    } on NotFoundException {
+      throw const UnexpectedException('Layanan OTP belum aktif di server saat ini.');
+    }
+  }
+
+  @override
+  Future<void> resetPasswordWithOtp({
+    required String destination,
+    required String code,
+    required String newPassword,
+  }) async {
+    final trimmedDest = destination.trim();
+    final trimmedCode = code.trim();
+    final errors = <String, String>{
+      if (trimmedDest.isEmpty) 'destination': 'Email atau nomor HP wajib diisi.',
+      if (!RegExp(r'^\d{6}$').hasMatch(trimmedCode)) 'code': 'Masukkan 6 digit kode OTP.',
+      if (newPassword.length < 6) 'newPassword': 'Kata sandi baru minimal 6 karakter.',
+    };
+    if (errors.isNotEmpty) throw ValidationException(errors);
+
+    try {
+      await guardApi(
+        () => _dio.post<Map<String, dynamic>>(
+          '/auth/reset-password',
+          data: {'destination': trimmedDest, 'code': trimmedCode, 'new_password': newPassword},
+        ),
+      );
+    } on NotFoundException {
+      throw const UnexpectedException('Layanan reset kata sandi OTP belum aktif di server saat ini.');
+    }
+  }
+
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
@@ -247,7 +353,11 @@ class RemoteAuthRepository implements AuthRepository {
     }
   }
 
-  Future<AuthSession> _persistAuthResponse(Map<String, dynamic>? body) async {
+  Future<AuthSession> _persistAuthResponse(
+    Map<String, dynamic>? body, {
+    String? fallbackIdentifier,
+    bool forceVerified = false,
+  }) async {
     final data = _asMap(body?['data']);
     final token = _requireString(data, 'token');
     final user = _asMap(data['user']);
@@ -262,6 +372,20 @@ class RemoteAuthRepository implements AuthRepository {
     final address = _normalizeOptional(_readString(business, 'address')) ?? existingBiz?.address;
     final logoPath = existingBiz?.logoPath;
 
+    final identifier =
+        _normalizeOptional(_readString(user, 'email')) ??
+        _normalizeOptional(_readString(user, 'phone')) ??
+        _normalizeOptional(_readString(user, 'identifier')) ??
+        _normalizeOptional(fallbackIdentifier);
+    final emailVerifiedAt = _readDateTime(user, 'email_verified_at', 'emailVerifiedAt');
+    final phoneVerifiedAt = _readDateTime(user, 'phone_verified_at', 'phoneVerifiedAt');
+    final explicitVerified =
+        _readBool(user, 'is_verified', 'isVerified') ?? _readBool(data, 'is_verified', 'isVerified');
+    final requiresOtp =
+        _readBool(data, 'requires_otp', 'requiresOtp') ?? _readBool(user, 'requires_otp', 'requiresOtp') ?? false;
+    final isVerified = forceVerified ? true : explicitVerified ?? (requiresOtp ? false : true);
+    final canViewCostPriceOverride = _readBool(user, 'can_view_cost_price', 'canViewCostPrice');
+
     final session = AuthSession(
       userId: _requireString(user, 'id'),
       userName: _requireString(user, 'name'),
@@ -269,6 +393,11 @@ class RemoteAuthRepository implements AuthRepository {
       businessCode: _requireString(business, 'code'),
       businessName: _requireString(business, 'name'),
       role: UserRole.fromWire(_readString(user, 'role')),
+      identifier: identifier,
+      isVerified: isVerified,
+      emailVerifiedAt: emailVerifiedAt,
+      phoneVerifiedAt: phoneVerifiedAt,
+      canViewCostPriceOverride: canViewCostPriceOverride,
       businessType: businessType,
       address: address,
       logoPath: logoPath,
@@ -311,6 +440,28 @@ class RemoteAuthRepository implements AuthRepository {
       if (v is String) return v;
     }
     return null;
+  }
+
+  static bool? _readBool(Map<String, dynamic> map, String k1, [String? k2]) {
+    for (final key in [k1, ?k2]) {
+      final v = map[key];
+      if (v is bool) return v;
+    }
+    return null;
+  }
+
+  static int? _readInt(Map<String, dynamic> map, String k1, [String? k2]) {
+    for (final key in [k1, ?k2]) {
+      final v = map[key];
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+    }
+    return null;
+  }
+
+  static DateTime? _readDateTime(Map<String, dynamic> map, String k1, [String? k2]) {
+    final raw = _readString(map, k1, k2);
+    return raw == null || raw.isEmpty ? null : DateTime.tryParse(raw)?.toUtc();
   }
 
   static String _requireString(Map<String, dynamic> map, String k1, [String? k2]) {

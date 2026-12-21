@@ -18,6 +18,7 @@ class Product {
     this.minStock = 0,
     this.skuBarcode,
     this.category,
+    this.categoryId,
     this.syncErrorCode,
   });
 
@@ -26,6 +27,9 @@ class Product {
   final String? skuBarcode;
   final String name;
   final String? category;
+
+  /// Referensi FK `products.category_id` ke tabel `categories` (PRD Fase 2 Section 13.3).
+  final String? categoryId;
   final String unit;
   final int costPrice;
   final int sellingPrice;
@@ -56,6 +60,7 @@ class Product {
     DateTime? updatedAt,
     Object? skuBarcode = kUnset,
     Object? category = kUnset,
+    Object? categoryId = kUnset,
     Object? syncErrorCode = kUnset,
   }) {
     return Product(
@@ -73,6 +78,7 @@ class Product {
       updatedAt: updatedAt ?? this.updatedAt,
       skuBarcode: identical(skuBarcode, kUnset) ? this.skuBarcode : skuBarcode as String?,
       category: identical(category, kUnset) ? this.category : category as String?,
+      categoryId: identical(categoryId, kUnset) ? this.categoryId : categoryId as String?,
       syncErrorCode: identical(syncErrorCode, kUnset) ? this.syncErrorCode : syncErrorCode as String?,
     );
   }

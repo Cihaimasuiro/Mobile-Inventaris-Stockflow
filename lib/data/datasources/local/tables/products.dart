@@ -16,6 +16,7 @@ class Products extends Table {
   TextColumn get skuBarcode => text().nullable()();
   TextColumn get name => text()();
   TextColumn get category => text().nullable()();
+  TextColumn get categoryId => text().nullable()();
   TextColumn get unit => text()();
   // ignore: recursive_getters
   IntColumn get costPrice => integer().withDefault(const Constant(0)).check(costPrice.isBiggerOrEqualValue(0))();

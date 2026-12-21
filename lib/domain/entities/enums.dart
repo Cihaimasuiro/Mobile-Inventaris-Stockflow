@@ -94,6 +94,31 @@ enum StaffStatus {
       values.firstWhere((e) => e.wire == value.trim().toUpperCase(), orElse: () => StaffStatus.active);
 }
 
+/// Kanal pengiriman OTP verifikasi kontak (PRD Fase 2, FR-23).
+enum OtpChannel {
+  email('EMAIL', 'Email'),
+  phone('PHONE', 'Nomor HP');
+
+  const OtpChannel(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static OtpChannel fromDestination(String destination) =>
+      destination.trim().contains('@') ? OtpChannel.email : OtpChannel.phone;
+
+  static OtpChannel fromWire(String? value) =>
+      values.firstWhere((e) => e.wire == value?.trim().toUpperCase(), orElse: () => OtpChannel.email);
+}
+
+/// Tujuan kode OTP (PRD Section 13.6).
+enum OtpPurpose {
+  register('REGISTER'),
+  resetPassword('RESET_PASSWORD');
+
+  const OtpPurpose(this.wire);
+  final String wire;
+}
+
 /// Jenis aktivitas penting yang dicatat di jejak audit lokal (`audit_logs`).
 enum AuditAction {
   productCreated('PRODUCT_CREATED', 'Tambah Produk'),
@@ -106,7 +131,11 @@ enum AuditAction {
   reportExported('REPORT_EXPORTED', 'Ekspor Laporan'),
   profileUpdated('PROFILE_UPDATED', 'Ubah Profil'),
   staffCreated('STAFF_CREATED', 'Tambah Staf'),
-  staffStatusChanged('STAFF_STATUS_CHANGED', 'Status Staf');
+  staffStatusChanged('STAFF_STATUS_CHANGED', 'Status Staf'),
+  staffPermissionChanged('STAFF_PERMISSION_CHANGED', 'Izin Staf'),
+  categoryCreated('CATEGORY_CREATED', 'Tambah Kategori'),
+  categoryUpdated('CATEGORY_UPDATED', 'Ubah Kategori'),
+  categoryDeleted('CATEGORY_DELETED', 'Hapus Kategori');
 
   const AuditAction(this.wire, this.label);
   final String wire;

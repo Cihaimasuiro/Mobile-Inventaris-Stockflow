@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/repositories/drift_audit_log_repository.dart';
+import 'package:stokflow/data/repositories/drift_category_repository.dart';
 import 'package:stokflow/data/repositories/drift_product_repository.dart';
 import 'package:stokflow/data/repositories/drift_staff_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
@@ -95,7 +97,7 @@ class _LegacyV1Database extends GeneratedDatabase {
 }
 
 void main() {
-  test('migrasi Drift v1 -> v4 mempertahankan 100% data dan mengaktifkan kategori, audit_logs, logo_path, min_stock, serta staff_members', () async {
+  test('migrasi Drift v1 -> v5 mempertahankan 100% data dan mengaktifkan kategori relasional, audit_logs, logo_path, min_stock, serta staff_members + can_view_cost_price', () async {
     final tempDir = await Directory.systemTemp.createTemp('stokflow_mig_v1_v2_');
     addTearDown(() => tempDir.delete(recursive: true));
     final dbFile = File('${tempDir.path}${Platform.pathSeparator}stokflow.sqlite');
@@ -124,12 +126,12 @@ void main() {
     );
     await v1.close();
 
-    // 2. Buka file yang sama dengan AppDatabase v4 -> memicu onUpgrade(1 -> 4).
+    // 2. Buka file yang sama dengan AppDatabase v5 -> memicu onUpgrade(1 -> 5).
     final v2 = AppDatabase(NativeDatabase(dbFile));
     addTearDown(v2.close);
 
     final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(userVersion, 4);
+    expect(userVersion, 5);
 
     // Pastikan kolom businesses.logo_path tersedia dan data bisnis v1 tetap utuh.
     final migratedBiz = await v2.businessDao.getById('biz-1');
@@ -193,18 +195,49 @@ void main() {
     final lowList = await productRepo.watchProducts(stockFilter: ProductStockFilter.lowStock).first;
     expect(lowList.map((p) => p.id), ['prod-1']);
 
-    // Pastikan tabel staff_members v4 aktif dengan isolasi businessId dan audit log.
+    // Pastikan tabel staff_members v5 aktif dengan isolasi businessId, can_view_cost_price, dan audit log.
     final staffRepo = DriftStaffRepository(v2, session);
     final createdStaff = await staffRepo.createStaff(name: 'Rina Kasir', identifier: '081234567890');
     expect(createdStaff.isActive, isTrue);
+    expect(createdStaff.canViewCostPrice, isFalse);
     expect(createdStaff.businessId, 'biz-1');
+    final grantedCost = await staffRepo.setCanViewCostPrice(createdStaff.id, true);
+    expect(grantedCost.canViewCostPrice, isTrue);
     final deactivated = await staffRepo.setStatus(createdStaff.id, StaffStatus.inactive);
     expect(deactivated.isActive, isFalse);
+
+    // Pastikan tabel categories v5 + products.category_id aktif dan sinkron atomik saat rename/hapus.
+    final categoryRepo = DriftCategoryRepository(v2, session);
+    final catsAfterProduct = await categoryRepo.watchCategories().first;
+    expect(catsAfterProduct.map((c) => c.name), ['Minuman']);
+    final minumanCat = catsAfterProduct.single;
+    expect(updated.categoryId, minumanCat.id);
+
+    // Duplikat case-insensitive ditolak.
+    await expectLater(categoryRepo.createCategory('minuman'), throwsA(isA<ConflictException>()));
+
+    // Rename kategori memperbarui nama kategori di produk secara atomik.
+    final renamedCat = await categoryRepo.renameCategory(minumanCat.id, 'Minuman Dingin');
+    expect(renamedCat.name, 'Minuman Dingin');
+    expect((await productRepo.watchProduct('prod-1').first)!.category, 'Minuman Dingin');
+
+    // Hapus kategori mengosongkan kategori di produk secara atomik tanpa menghapus produk.
+    await categoryRepo.deleteCategory(minumanCat.id);
+    final clearedProd = (await productRepo.watchProduct('prod-1').first)!;
+    expect(clearedProd.category, isNull);
+    expect(clearedProd.categoryId, isNull);
 
     final logs = await auditRepo.watchLogs().first;
     expect(
       logs.map((l) => l.action),
-      containsAll([AuditAction.productUpdated, AuditAction.staffCreated, AuditAction.staffStatusChanged]),
+      containsAll([
+        AuditAction.productUpdated,
+        AuditAction.staffCreated,
+        AuditAction.staffPermissionChanged,
+        AuditAction.staffStatusChanged,
+        AuditAction.categoryUpdated,
+        AuditAction.categoryDeleted,
+      ]),
     );
     expect(logs.every((l) => l.businessId == 'biz-1'), isTrue);
   });

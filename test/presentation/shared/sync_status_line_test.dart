@@ -6,6 +6,7 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/otp_models.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/domain/repositories/sync_repository.dart';
@@ -50,6 +51,18 @@ class _StubAuthRepository implements AuthRepository {
 
   @override
   Future<AuthSession> updateProfile(UpdateProfileInput input) => throw UnimplementedError();
+
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> resetPasswordWithOtp({required String destination, required String code, required String newPassword}) =>
+      throw UnimplementedError();
 }
 
 Future<({_StubSyncRepository sync, _StubAuthRepository auth})> _pumpBanner(

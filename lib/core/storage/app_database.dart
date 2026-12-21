@@ -6,6 +6,7 @@ import 'package:stokflow/domain/entities/enums.dart';
 
 import '../../data/datasources/local/daos/audit_log_dao.dart';
 import '../../data/datasources/local/daos/business_dao.dart';
+import '../../data/datasources/local/daos/category_dao.dart';
 import '../../data/datasources/local/daos/product_dao.dart';
 import '../../data/datasources/local/daos/pull_merge_dao.dart';
 import '../../data/datasources/local/daos/staff_dao.dart';
@@ -15,6 +16,7 @@ import '../../data/datasources/local/daos/transaction_dao.dart';
 import '../../data/datasources/local/enum_converters.dart';
 import '../../data/datasources/local/tables/audit_logs.dart';
 import '../../data/datasources/local/tables/businesses.dart';
+import '../../data/datasources/local/tables/categories.dart';
 import '../../data/datasources/local/tables/products.dart';
 import '../../data/datasources/local/tables/staff_members.dart';
 import '../../data/datasources/local/tables/stock_transaction_items.dart';
@@ -25,10 +27,29 @@ part 'app_database.g.dart';
 
 /// Database lokal offline-first (SQLite lewat Drift).
 /// v1: MVP Fase 1 | v2: `products.category` + `audit_logs` | v3: `businesses.logo_path`
-/// v4: `products.min_stock` (Fase 3A Low Stock) + `staff_members` (Fase 2 Kelola Staf).
+/// v4: `products.min_stock` + `staff_members` | v5: `categories` + `products.category_id` + `staff_members.can_view_cost_price`.
 @DriftDatabase(
-  tables: [Businesses, Products, StockTransactions, StockTransactionItems, SyncStates, AuditLogs, StaffMembers],
-  daos: [BusinessDao, ProductDao, TransactionDao, SyncDao, SyncQueueDao, PullMergeDao, AuditLogDao, StaffDao],
+  tables: [
+    Businesses,
+    Categories,
+    Products,
+    StockTransactions,
+    StockTransactionItems,
+    SyncStates,
+    AuditLogs,
+    StaffMembers,
+  ],
+  daos: [
+    BusinessDao,
+    CategoryDao,
+    ProductDao,
+    TransactionDao,
+    SyncDao,
+    SyncQueueDao,
+    PullMergeDao,
+    AuditLogDao,
+    StaffDao,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
@@ -37,7 +58,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'stokflow'));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -56,6 +77,14 @@ class AppDatabase extends _$AppDatabase {
         await migrator.addColumn(products, products.minStock);
         await migrator.createTable(staffMembers);
         await migrator.createIndex(ixStaffBusiness);
+      }
+      if (from < 5) {
+        if (from >= 4) {
+          await migrator.addColumn(staffMembers, staffMembers.canViewCostPrice);
+        }
+        await migrator.addColumn(products, products.categoryId);
+        await migrator.createTable(categories);
+        await migrator.createIndex(ixCategoriesBusinessName);
       }
     },
     beforeOpen: (details) async {

@@ -39,4 +39,9 @@ class StaffDao extends DatabaseAccessor<AppDatabase> with _$StaffDaoMixin {
       (update(staffMembers)..where((s) => s.businessId.equals(businessId) & s.id.equals(id))).write(
         StaffMembersCompanion(status: Value(status), updatedAt: Value(updatedAt)),
       );
+
+  Future<void> updateCanViewCostPrice(String businessId, String id, bool canViewCostPrice, DateTime updatedAt) =>
+      (update(staffMembers)..where((s) => s.businessId.equals(businessId) & s.id.equals(id))).write(
+        StaffMembersCompanion(canViewCostPrice: Value(canViewCostPrice), updatedAt: Value(updatedAt)),
+      );
 }

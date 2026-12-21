@@ -424,6 +424,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       if (session.canExportReports ||
                           session.canViewAuditLogs ||
                           session.canManageStaff ||
+                          session.canManageProducts ||
                           session.canRunStockOpname) ...[
                         const SizedBox(height: 24),
                         const _SectionHeading('OPERASIONAL & LAPORAN'),
@@ -431,6 +432,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         _OperationsSection(
                           onOpenReports: session.canExportReports ? () => context.push(AppRoutes.reports) : null,
                           onOpenOpname: session.canRunStockOpname ? () => context.push(AppRoutes.stockOpname) : null,
+                          onOpenCategories: session.canManageProducts ? () => context.push(AppRoutes.categories) : null,
                           onOpenStaff: session.canManageStaff ? () => context.push(AppRoutes.staff) : null,
                           onOpenAuditLogs: session.canViewAuditLogs ? () => context.push(AppRoutes.auditLogs) : null,
                         ),
@@ -970,10 +972,17 @@ class _SyncStatusSection extends StatelessWidget {
 }
 
 class _OperationsSection extends StatelessWidget {
-  const _OperationsSection({this.onOpenReports, this.onOpenOpname, this.onOpenStaff, this.onOpenAuditLogs});
+  const _OperationsSection({
+    this.onOpenReports,
+    this.onOpenOpname,
+    this.onOpenCategories,
+    this.onOpenStaff,
+    this.onOpenAuditLogs,
+  });
 
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenOpname;
+  final VoidCallback? onOpenCategories;
   final VoidCallback? onOpenStaff;
   final VoidCallback? onOpenAuditLogs;
 
@@ -995,6 +1004,14 @@ class _OperationsSection extends StatelessWidget {
           label: 'Stock Opname Terpandu',
           subtitle: 'Hitung stok fisik & sesuaikan selisih otomatis',
           onTap: onOpenOpname!,
+        ),
+      if (onOpenCategories != null)
+        (
+          key: const Key('profile-open-categories'),
+          icon: Icons.category_outlined,
+          label: 'Kelola Kategori Produk',
+          subtitle: 'Tambah, ubah, atau hapus kategori katalog toko',
+          onTap: onOpenCategories!,
         ),
       if (onOpenStaff != null)
         (

@@ -184,14 +184,17 @@ class _AuditRow extends StatelessWidget {
     AuditAction.stockIn ||
     AuditAction.productCreated ||
     AuditAction.productUnarchived ||
-    AuditAction.staffCreated => AppColors.primaryText,
+    AuditAction.staffCreated ||
+    AuditAction.categoryCreated => AppColors.primaryText,
     AuditAction.stockOut => AppColors.out,
-    AuditAction.productArchived => AppColors.error,
+    AuditAction.productArchived || AuditAction.categoryDeleted => AppColors.error,
     AuditAction.productUpdated ||
     AuditAction.stockOpnameRecorded ||
     AuditAction.reportExported ||
     AuditAction.profileUpdated ||
-    AuditAction.staffStatusChanged => AppColors.inkSoft,
+    AuditAction.staffStatusChanged ||
+    AuditAction.staffPermissionChanged ||
+    AuditAction.categoryUpdated => AppColors.inkSoft,
   };
 
   @override

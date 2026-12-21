@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:drift/drift.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/core/utils/uuid_generator.dart';
@@ -39,7 +40,7 @@ class DriftStaffRepository implements StaffRepository {
       .map((rows) => rows.map(staffMemberFromRow).toList());
 
   @override
-  Future<StaffMember> createStaff({required String name, required String identifier}) {
+  Future<StaffMember> createStaff({required String name, required String identifier, bool canViewCostPrice = false}) {
     return _db.transaction(() async {
       _requireOwner();
       await requireActiveBusiness(_db, _businessId);
@@ -72,6 +73,7 @@ class DriftStaffRepository implements StaffRepository {
           identifier: trimmedId,
           role: UserRole.staff,
           status: StaffStatus.active,
+          canViewCostPrice: Value(canViewCostPrice),
           createdAt: now,
           updatedAt: now,
         ),
@@ -117,6 +119,36 @@ class DriftStaffRepository implements StaffRepository {
           entityType: 'STAFF',
           entityId: id,
           summary: '${status == StaffStatus.active ? 'Aktifkan' : 'Nonaktifkan'} staf "${existing.name}"',
+          createdAt: now,
+        ),
+      );
+      return staffMemberFromRow((await _db.staffDao.getById(_businessId, id))!);
+    });
+  }
+
+  @override
+  Future<StaffMember> setCanViewCostPrice(String id, bool canViewCostPrice) {
+    return _db.transaction(() async {
+      _requireOwner();
+      await requireActiveBusiness(_db, _businessId);
+
+      final existing =
+          await _db.staffDao.getById(_businessId, id) ?? (throw const NotFoundException('Data staf tidak ditemukan.'));
+      if (existing.canViewCostPrice == canViewCostPrice) return staffMemberFromRow(existing);
+
+      final now = clock.now().toUtc();
+      await _db.staffDao.updateCanViewCostPrice(_businessId, id, canViewCostPrice, now);
+      await _db.auditLogDao.insertRow(
+        AuditLogsCompanion.insert(
+          id: _ids.newId(),
+          businessId: _businessId,
+          actorId: _session.userId,
+          actorName: _session.userName,
+          actorRole: _session.role,
+          action: AuditAction.staffPermissionChanged,
+          entityType: 'STAFF',
+          entityId: id,
+          summary: '${canViewCostPrice ? 'Izinkan' : 'Batasi'} lihat harga modal untuk "${existing.name}"',
           createdAt: now,
         ),
       );

@@ -41,7 +41,11 @@ class InMemoryStaffRepository implements StaffRepository {
   });
 
   @override
-  Future<StaffMember> createStaff({required String name, required String identifier}) async {
+  Future<StaffMember> createStaff({
+    required String name,
+    required String identifier,
+    bool canViewCostPrice = false,
+  }) async {
     _requireOwner();
     if (_backend.statusOf(_businessId) != BusinessStatus.active) throw const BusinessInactiveException();
 
@@ -72,6 +76,7 @@ class InMemoryStaffRepository implements StaffRepository {
       identifier: trimmedId,
       role: UserRole.staff,
       status: StaffStatus.active,
+      canViewCostPrice: canViewCostPrice,
       createdAt: now,
       updatedAt: now,
     );
@@ -120,6 +125,38 @@ class InMemoryStaffRepository implements StaffRepository {
         entityType: 'STAFF',
         entityId: id,
         summary: '${status == StaffStatus.active ? 'Aktifkan' : 'Nonaktifkan'} staf "${existing.name}"',
+        createdAt: now,
+      ),
+    );
+    _backend.notify();
+    return updated;
+  }
+
+  @override
+  Future<StaffMember> setCanViewCostPrice(String id, bool canViewCostPrice) async {
+    _requireOwner();
+    if (_backend.statusOf(_businessId) != BusinessStatus.active) throw const BusinessInactiveException();
+
+    final idx = _backend.staffMembers.indexWhere((s) => s.businessId == _businessId && s.id == id);
+    if (idx < 0) throw const NotFoundException('Data staf tidak ditemukan.');
+    final existing = _backend.staffMembers[idx];
+    if (existing.canViewCostPrice == canViewCostPrice) return existing;
+
+    final now = clock.now().toUtc();
+    final updated = existing.copyWith(canViewCostPrice: canViewCostPrice, updatedAt: now);
+    _backend.staffMembers[idx] = updated;
+    final session = _session();
+    _backend.auditLogs.add(
+      AuditLog(
+        id: _backend.ids.newId(),
+        businessId: session.businessId,
+        actorId: session.userId,
+        actorName: session.userName,
+        actorRole: session.role,
+        action: AuditAction.staffPermissionChanged,
+        entityType: 'STAFF',
+        entityId: id,
+        summary: '${canViewCostPrice ? 'Izinkan' : 'Batasi'} lihat harga modal untuk "${existing.name}"',
         createdAt: now,
       ),
     );

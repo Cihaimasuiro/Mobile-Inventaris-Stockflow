@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
+import '../../domain/entities/category.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/staff_member.dart';
 import '../../domain/entities/sync_summary.dart';
 import '../../domain/repositories/audit_log_repository.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../domain/repositories/category_repository.dart';
 import '../../domain/repositories/product_repository.dart';
 import '../../domain/repositories/staff_repository.dart';
 import '../../domain/repositories/sync_repository.dart';
@@ -55,15 +57,40 @@ class _NoopStaffRepository implements StaffRepository {
   Stream<List<StaffMember>> watchStaff({bool includeInactive = true}) => Stream.value(const []);
 
   @override
-  Future<StaffMember> createStaff({required String name, required String identifier}) =>
+  Future<StaffMember> createStaff({required String name, required String identifier, bool canViewCostPrice = false}) =>
       throw UnimplementedError('staffRepositoryProvider belum di-override.');
 
   @override
   Future<StaffMember> setStatus(String id, StaffStatus status) =>
       throw UnimplementedError('staffRepositoryProvider belum di-override.');
+
+  @override
+  Future<StaffMember> setCanViewCostPrice(String id, bool canViewCostPrice) =>
+      throw UnimplementedError('staffRepositoryProvider belum di-override.');
 }
 
 final staffRepositoryProvider = Provider<StaffRepository>((ref) => const _NoopStaffRepository());
+
+/// Fallback aman bila tes widget terisolasi belum meng-override categoryRepositoryProvider.
+class _NoopCategoryRepository implements CategoryRepository {
+  const _NoopCategoryRepository();
+
+  @override
+  Stream<List<ProductCategory>> watchCategories() => Stream.value(const []);
+
+  @override
+  Future<ProductCategory> createCategory(String name) =>
+      throw UnimplementedError('categoryRepositoryProvider belum di-override.');
+
+  @override
+  Future<ProductCategory> renameCategory(String id, String newName) =>
+      throw UnimplementedError('categoryRepositoryProvider belum di-override.');
+
+  @override
+  Future<void> deleteCategory(String id) => throw UnimplementedError('categoryRepositoryProvider belum di-override.');
+}
+
+final categoryRepositoryProvider = Provider<CategoryRepository>((ref) => const _NoopCategoryRepository());
 
 /// Pencatat crash & error ter-sanitasi (zero JWT/PII).
 final errorReporterProvider = Provider<ErrorReporter>((ref) => ErrorReporter());

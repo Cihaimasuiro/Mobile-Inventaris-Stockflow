@@ -14,6 +14,7 @@ import 'core/storage/app_database.dart';
 import 'core/storage/secure_session_store.dart';
 import 'data/datasources/remote/http_sync_remote.dart';
 import 'data/repositories/drift_audit_log_repository.dart';
+import 'data/repositories/drift_category_repository.dart';
 import 'data/repositories/drift_product_repository.dart';
 import 'data/repositories/drift_staff_repository.dart';
 import 'data/repositories/drift_sync_repository.dart';
@@ -22,10 +23,12 @@ import 'data/repositories/remote_auth_repository.dart';
 import 'data/repositories/sync_engine.dart';
 import 'domain/entities/audit_log.dart';
 import 'domain/entities/auth_session.dart';
+import 'domain/entities/category.dart';
 import 'domain/entities/enums.dart';
 import 'domain/entities/staff_member.dart';
 import 'domain/entities/sync_summary.dart';
 import 'domain/repositories/audit_log_repository.dart';
+import 'domain/repositories/category_repository.dart';
 import 'domain/repositories/staff_repository.dart';
 import 'domain/repositories/sync_repository.dart';
 
@@ -70,12 +73,34 @@ class _IdleStaffRepository implements StaffRepository {
   Stream<List<StaffMember>> watchStaff({bool includeInactive = true}) => Stream.value(const []);
 
   @override
-  Future<StaffMember> createStaff({required String name, required String identifier}) =>
+  Future<StaffMember> createStaff({required String name, required String identifier, bool canViewCostPrice = false}) =>
       throw StateError('StaffRepository diminta saat belum login.');
 
   @override
   Future<StaffMember> setStatus(String id, StaffStatus status) =>
       throw StateError('StaffRepository diminta saat belum login.');
+
+  @override
+  Future<StaffMember> setCanViewCostPrice(String id, bool canViewCostPrice) =>
+      throw StateError('StaffRepository diminta saat belum login.');
+}
+
+class _IdleCategoryRepository implements CategoryRepository {
+  const _IdleCategoryRepository();
+
+  @override
+  Stream<List<ProductCategory>> watchCategories() => Stream.value(const []);
+
+  @override
+  Future<ProductCategory> createCategory(String name) =>
+      throw StateError('CategoryRepository diminta saat belum login.');
+
+  @override
+  Future<ProductCategory> renameCategory(String id, String newName) =>
+      throw StateError('CategoryRepository diminta saat belum login.');
+
+  @override
+  Future<void> deleteCategory(String id) => throw StateError('CategoryRepository diminta saat belum login.');
 }
 
 void _installGlobalErrorHandlers(ErrorReporter reporter) {
@@ -131,6 +156,11 @@ Future<void> main() async {
           final session = ref.watch(sessionProvider).value;
           if (session == null) return const _IdleStaffRepository();
           return DriftStaffRepository(db, session);
+        }),
+        categoryRepositoryProvider.overrideWith((ref) {
+          final session = ref.watch(sessionProvider).value;
+          if (session == null) return const _IdleCategoryRepository();
+          return DriftCategoryRepository(db, session);
         }),
         syncRepositoryProvider.overrideWith((ref) {
           final session = ref.watch(sessionProvider).value;

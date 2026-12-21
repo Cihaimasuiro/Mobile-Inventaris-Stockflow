@@ -11,6 +11,7 @@ class StaffMember {
     required this.status,
     required this.createdAt,
     required this.updatedAt,
+    this.canViewCostPrice = false,
   });
 
   final String id;
@@ -21,18 +22,22 @@ class StaffMember {
   final String identifier;
   final UserRole role;
   final StaffStatus status;
+
+  /// Kolom `users.can_view_cost_price` (PRD Fase 2 Section 13.2): izinkan staf melihat HPP?
+  final bool canViewCostPrice;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   bool get isActive => status == StaffStatus.active;
 
-  StaffMember copyWith({StaffStatus? status, DateTime? updatedAt}) => StaffMember(
+  StaffMember copyWith({StaffStatus? status, bool? canViewCostPrice, DateTime? updatedAt}) => StaffMember(
     id: id,
     businessId: businessId,
     name: name,
     identifier: identifier,
     role: role,
     status: status ?? this.status,
+    canViewCostPrice: canViewCostPrice ?? this.canViewCostPrice,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );

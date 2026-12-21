@@ -44,8 +44,9 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen> {
       backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
       builder: (_) => _AddStaffSheet(
-        onSubmit: (name, identifier) =>
-            ref.read(staffRepositoryProvider).createStaff(name: name, identifier: identifier),
+        onSubmit: (name, identifier, canViewCostPrice) => ref
+            .read(staffRepositoryProvider)
+            .createStaff(name: name, identifier: identifier, canViewCostPrice: canViewCostPrice),
       ),
     );
     if (added == true) {
@@ -59,6 +60,20 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen> {
       await ref.read(staffRepositoryProvider).setStatus(member.id, next);
       _showSnack(
         next == StaffStatus.active ? 'Staf "${member.name}" diaktifkan.' : 'Staf "${member.name}" dinonaktifkan.',
+      );
+    } on Object catch (e) {
+      _showSnack(messageOf(e));
+    }
+  }
+
+  Future<void> _toggleCostAccess(StaffMember member) async {
+    final next = !member.canViewCostPrice;
+    try {
+      await ref.read(staffRepositoryProvider).setCanViewCostPrice(member.id, next);
+      _showSnack(
+        next
+            ? 'Staf "${member.name}" diizinkan melihat harga modal (HPP).'
+            : 'Akses harga modal (HPP) untuk "${member.name}" disembunyikan.',
       );
     } on Object catch (e) {
       _showSnack(messageOf(e));
@@ -130,7 +145,7 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen> {
                 SizedBox(height: 6),
                 Text(
                   'Diizinkan: Scan barcode, lihat katalog & stok, catat Barang Masuk/Keluar.\n'
-                  'Dibatasi: Harga modal (HPP), ubah/arsip produk, laporan aset, & jejak audit.',
+                  'Dibatasi: Ubah/arsip produk, laporan aset, & jejak audit. Harga modal (HPP) disembunyikan default dan dapat diatur per staf.',
                   style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
                 ),
               ],
@@ -213,7 +228,11 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen> {
                   children: [
                     for (var i = 0; i < members.length; i++) ...[
                       if (i > 0) const Divider(height: 1, indent: 14, endIndent: 14, color: AppColors.line),
-                      _StaffRow(member: members[i], onToggle: () => _toggleStatus(members[i])),
+                      _StaffRow(
+                        member: members[i],
+                        onToggle: () => _toggleStatus(members[i]),
+                        onToggleCostAccess: () => _toggleCostAccess(members[i]),
+                      ),
                     ],
                   ],
                 ),
@@ -244,10 +263,11 @@ class _StaffManagementScreenState extends ConsumerState<StaffManagementScreen> {
 }
 
 class _StaffRow extends StatelessWidget {
-  const _StaffRow({required this.member, required this.onToggle});
+  const _StaffRow({required this.member, required this.onToggle, required this.onToggleCostAccess});
 
   final StaffMember member;
   final VoidCallback onToggle;
+  final VoidCallback onToggleCostAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -255,47 +275,90 @@ class _StaffRow extends StatelessWidget {
     return Padding(
       key: ValueKey('staff-${member.id}'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ProductMonogram(
-            name: member.name,
-            size: 40,
-            borderRadius: 10,
-            twoLetter: true,
-            backgroundColor: active ? AppColors.primaryTint : AppColors.surfaceAlt,
-            foregroundColor: active ? AppColors.primaryText : AppColors.muted,
+          Row(
+            children: [
+              ProductMonogram(
+                name: member.name,
+                size: 40,
+                borderRadius: 10,
+                twoLetter: true,
+                backgroundColor: active ? AppColors.primaryTint : AppColors.surfaceAlt,
+                foregroundColor: active ? AppColors.primaryText : AppColors.muted,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      member.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: active ? AppColors.ink : AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${member.identifier} · ${member.status.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch.adaptive(
+                key: Key('staff-toggle-${member.id}'),
+                value: active,
+                activeTrackColor: AppColors.primary,
+                onChanged: (_) => onToggle(),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  member.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: active ? AppColors.ink : AppColors.muted,
-                  ),
+          const SizedBox(height: 6),
+          InkWell(
+            key: Key('staff-cost-toggle-${member.id}'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: onToggleCostAccess,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: kMinTouchTarget),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      member.canViewCostPrice ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      size: 16,
+                      color: member.canViewCostPrice ? AppColors.primaryText : AppColors.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        member.canViewCostPrice
+                            ? 'Akses harga modal (HPP): Boleh lihat'
+                            : 'Akses harga modal (HPP): Tersembunyi',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: member.canViewCostPrice ? AppColors.primaryText : AppColors.muted,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      member.canViewCostPrice ? 'Sembunyikan' : 'Izinkan',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.primaryText),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '${member.identifier} · ${member.status.label}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Switch.adaptive(
-            key: Key('staff-toggle-${member.id}'),
-            value: active,
-            activeTrackColor: AppColors.primary,
-            onChanged: (_) => onToggle(),
           ),
         ],
       ),
@@ -306,7 +369,7 @@ class _StaffRow extends StatelessWidget {
 class _AddStaffSheet extends StatefulWidget {
   const _AddStaffSheet({required this.onSubmit});
 
-  final Future<StaffMember> Function(String name, String identifier) onSubmit;
+  final Future<StaffMember> Function(String name, String identifier, bool canViewCostPrice) onSubmit;
 
   @override
   State<_AddStaffSheet> createState() => _AddStaffSheetState();
@@ -315,6 +378,7 @@ class _AddStaffSheet extends StatefulWidget {
 class _AddStaffSheetState extends State<_AddStaffSheet> {
   final _name = TextEditingController();
   final _identifier = TextEditingController();
+  bool _canViewCostPrice = false;
   bool _saving = false;
   Map<String, String> _fieldErrors = const {};
   String? _formError;
@@ -342,7 +406,7 @@ class _AddStaffSheetState extends State<_AddStaffSheet> {
       _formError = null;
     });
     try {
-      await widget.onSubmit(_name.text, _identifier.text);
+      await widget.onSubmit(_name.text, _identifier.text, _canViewCostPrice);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on ValidationException catch (e) {
@@ -416,11 +480,23 @@ class _AddStaffSheetState extends State<_AddStaffSheet> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Peran otomatis ditetapkan sebagai Staf (tanpa akses harga modal). Data disimpan lokal terisolasi per toko.',
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.35),
+              SwitchListTile.adaptive(
+                key: const Key('staff-add-cost-toggle'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                activeTrackColor: AppColors.primary,
+                value: _canViewCostPrice,
+                onChanged: _saving ? null : (v) => setState(() => _canViewCostPrice = v),
+                title: const Text(
+                  'Izinkan lihat harga modal (HPP)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.ink),
+                ),
+                subtitle: const Text(
+                  'Default nonaktif agar harga beli tetap rahasia.',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               FilledButton(
                 key: const Key('staff-save-button'),
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),

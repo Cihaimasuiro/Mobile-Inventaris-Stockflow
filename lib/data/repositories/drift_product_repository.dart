@@ -79,6 +79,17 @@ class DriftProductRepository implements ProductRepository {
     ),
   );
 
+  Future<String?> _ensureCategoryId(String? categoryName, DateTime now) async {
+    if (categoryName == null || categoryName.isEmpty) return null;
+    final existing = await _db.categoryDao.findByName(_businessId, categoryName);
+    if (existing != null) return existing.id;
+    final id = _ids.newId();
+    await _db.categoryDao.insertRow(
+      CategoriesCompanion.insert(id: id, businessId: _businessId, name: categoryName, createdAt: now, updatedAt: now),
+    );
+    return id;
+  }
+
   @override
   Future<Product> create(ProductInput input, {int initialStock = 0}) {
     return _db.transaction(() async {
@@ -92,6 +103,7 @@ class DriftProductRepository implements ProductRepository {
         throw DuplicateBarcodeException(barcode);
       }
       final now = clock.now().toUtc();
+      final categoryId = await _ensureCategoryId(category, now);
       final id = _ids.newId();
       final trimmedName = input.name.trim();
       await _db.productDao.insertRow(
@@ -106,6 +118,7 @@ class DriftProductRepository implements ProductRepository {
           updatedAt: now,
           skuBarcode: Value(barcode),
           category: Value(category),
+          categoryId: Value(categoryId),
           costPrice: Value(input.costPrice),
           sellingPrice: Value(input.sellingPrice),
           currentStock: Value(initialStock),
@@ -139,6 +152,7 @@ class DriftProductRepository implements ProductRepository {
       }
 
       final now = clock.now().toUtc();
+      final categoryId = await _ensureCategoryId(category, now);
       final trimmedName = input.name.trim();
       // Stok sengaja tidak ikut: stok hanya berubah lewat transaksi.
       await _db.productDao.updateRow(
@@ -148,6 +162,7 @@ class DriftProductRepository implements ProductRepository {
           name: Value(trimmedName),
           unit: Value(input.unit.trim()),
           category: Value(category),
+          categoryId: Value(categoryId),
           costPrice: Value(input.costPrice),
           sellingPrice: Value(input.sellingPrice),
           minStock: Value(input.minStock),
