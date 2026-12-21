@@ -8,10 +8,33 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
-### Planned (Menuju `v0.2.0` Stabil & `v1.0.0`)
-- Verifikasi 4 Repository Secrets `ANDROID_KEYSTORE_*` di GitHub & UAT lapangan 48 jam.
-- Promosi `dev` → `main` lewat Release PR + 1 review untuk rilis stabil.
-- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis) & rilis store `v1.0.0`.
+### Planned (Menuju `v1.0.0`)
+- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis).
+- Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+
+---
+
+## [0.2.0] - 2026-12-21
+
+**Rilis Stabil Pertama** **StokFlow — Mobile Inventaris UMKM** (Build `4`, dipromosikan ke branch `main`), mencakup seluruh fitur **MVP Fase 1** dan **Fase 2 Offline-First** dengan penandatanganan rilis Android tetap (*permanent upload keystore*) untuk pembaruan in-place tanpa kehilangan data lokal.
+
+### Added
+- **Rilis Stabil & Kanal Pembaruan `Latest`:**
+  - Publikasi resmi non-prerelease pada GitHub Releases dengan `version.json` CDN (`/releases/latest/download/version.json`) aktif untuk fitur **Cek Pembaruan** di Layar Profil Bisnis.
+  - Penandatanganan rilis Android permanen (`stokflow-upload`, `REQUIRE_RELEASE_SIGNING=true`) di pipeline CI sehingga pembaruan APK berikutnya menimpa aplikasi lama tanpa *uninstall* dan menjaga data SQLite lokal tetap utuh.
+- **Cakupan Penuh MVP Fase 1 + Fase 2 Offline-First:**
+  - Autentikasi & isolasi multi-bisnis (`business_id`) terhubung penuh ke Stockflow REST API produksi (`RemoteAuthRepository`, `HttpSyncRemote`, auto-sync `connectivity_plus`, idempoten UUID, pagination `cursor`).
+  - Katalog produk offline-first (< 0,5 detik), pemindai barcode kamera (`mobile_scanner`), arsip lunak & aktifkan kembali (*unarchive*), kategori produk, serta filter **Semua / Tersedia / Habis** dan **Kategori**.
+  - Transaksi **Barang Masuk (`STOCK_IN`)** & **Barang Keluar (`STOCK_OUT`)** multi-item dengan proteksi anti-stok-minus atomik dan `unit_cost_snapshot` historis, plus pencarian & filter rentang tanggal di Riwayat.
+  - **Laporan & Nilai Aset (`/reports`)** (Total Nilai Modal Aset, Potensi Nilai Jual, Estimasi Margin, ringkasan per kategori) serta **Ekspor CSV** (RFC 4180 + UTF-8 BOM + proteksi formula injection OWASP CWE-1236) via Bagikan/Salin.
+  - **Proteksi Peran RBAC (`OWNER` vs `STAFF`)**, **Jejak Audit Aktivitas (`/audit-logs`)**, migrasi skema Drift lokal `v1 → v2` teruji otomatis, serta **Diagnostik Aplikasi** ter-sanitasi (`ErrorReporter`, zero token/PII).
+
+### Changed
+- **Gerbang Rilis Stabil CI (`.github/workflows/release.yml` & `docs/RELEASE_POLICY.md`):** setiap tag stabil tanpa akhiran `-alpha`/`-beta`/`-rc` (termasuk `v0.2.0` dan `v1.0.0+`) kini wajib berasal dari branch `main`, memakai keystore rilis tetap (`signed_with_release_key: true`), dan diterbitkan sebagai rilis **Latest** non-prerelease.
+
+### Known Limitations
+- Distribusi iOS pada rilis pilot ini masih berformat unsigned IPA (untuk Sideloadly/AltStore); sertifikat Apple Developer / TestFlight dijadwalkan untuk `v1.0.0`.
+- Fitur Fase 2 (kategori produk, jejak audit lokal, dan proteksi RBAC UI/lokal) berjalan 100% offline-first sambil tetap kompatibel penuh dengan endpoint backend produksi saat ini.
 
 ---
 

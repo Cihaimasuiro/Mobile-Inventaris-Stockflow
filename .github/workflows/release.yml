@@ -56,9 +56,8 @@ jobs:
           BASE_VERSION="${BASH_REMATCH[1]}"
           PRERELEASE_SUFFIX="${BASH_REMATCH[2]}"
           VERSION="${TAG#v}"
-          MAJOR="${BASE_VERSION%%.*}"
 
-          if [ -n "$PRERELEASE_SUFFIX" ] || [ "$MAJOR" -eq 0 ]; then
+          if [ -n "$PRERELEASE_SUFFIX" ]; then
             IS_PRERELEASE="true"
           else
             IS_PRERELEASE="false"
@@ -83,7 +82,7 @@ jobs:
             exit 1
           fi
 
-          # Tentukan entry point & tegakkan gerbang produksi untuk v1.0.0+
+          # Tentukan entry point & tegakkan gerbang rilis stabil (tanpa akhiran pre-release)
           if [ "$IS_PRERELEASE" = "false" ]; then
             FLUTTER_TARGET="lib/main.dart"
             if grep -q "TODO(A)" lib/main.dart; then

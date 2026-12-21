@@ -48,7 +48,7 @@ feature/*  ──(PR + CI)──►  dev  ──(Pre-Release Tag: v0.x.y-beta.N)
 1. **Tag Pra-Rilis (`v*-alpha.*`, `v*-beta.*`, `v*-rc.*`)**:
    - Boleh dibuat dari branch `dev` (atau `main` untuk `rc`).
    - Otomatis ditandai sebagai **Pre-release** di GitHub Releases oleh [release.yml](../.github/workflows/release.yml).
-2. **Tag Produksi Stabil (`vMAJOR.MINOR.PATCH` tanpa akhiran, `MAJOR >= 1`)**:
+2. **Tag Rilis Stabil (`vMAJOR.MINOR.PATCH` tanpa akhiran `-alpha`/`-beta`/`-rc`, mis. `v0.2.0`, `v1.0.0`)**:
    - **WAJIB** dibuat dari commit yang sudah masuk di branch `main` (melalui Release PR dari `dev` → `main`).
    - Workflow [release.yml](../.github/workflows/release.yml) otomatis **memblokir** tag stabil jika commit bukan bagian dari `main`, atau jika entry point produksi `lib/main.dart` masih memiliki `TODO(A)` / stub.
 3. **Tag bersifat Immutable**:
@@ -86,7 +86,7 @@ Setiap push tag berformat `v*.*.*` otomatis menjalankan 4 tahap:
 1. **`verify-release`**:
    - Memvalidasi format SemVer tag.
    - Memverifikasi kecocokan tag dengan `pubspec.yaml` (`MAJOR.MINOR.PATCH`) dan keberadaan header versi di `CHANGELOG.md`.
-   - Memastikan tag stabil (`>= v1.0.0`) berasal dari `main` dan bebas blocker `TODO(A)` di `lib/main.dart`.
+   - Memastikan tag stabil (tanpa akhiran `-alpha`/`-beta`/`-rc`, mis. `v0.2.0`, `v1.0.0`) berasal dari `main`, memakai keystore rilis tetap, dan bebas blocker `TODO(A)` di `lib/main.dart`.
    - Menjalankan secret scan, `dart format`, Drift codegen, `flutter analyze`, dan `flutter test`.
 2. **`build-android`**:
    - Membangun `StokFlow-<tag>-android-arm64.apk` dan menghasilkan checksum `SHA-256`.
