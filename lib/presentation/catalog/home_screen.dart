@@ -152,6 +152,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final productCount = allProducts.length;
     final totalUnits = allProducts.fold<int>(0, (sum, p) => sum + p.currentStock);
+    final lowStockCount = allProducts.where((p) => p.isLowStock).length;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -206,6 +207,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 alignment: Alignment.centerLeft,
                 child: _CatalogFilterChips(
                   stockFilter: _stockFilter,
+                  lowStockCount: lowStockCount,
                   selectedCategory: _selectedCategory,
                   hasCategories: categories.isNotEmpty || _selectedCategory != null,
                   onStockFilterChanged: (next) => setState(() => _stockFilter = next),
@@ -860,6 +862,7 @@ class _EmptyCatalog extends StatelessWidget {
 class _CatalogFilterChips extends StatelessWidget {
   const _CatalogFilterChips({
     required this.stockFilter,
+    required this.lowStockCount,
     required this.selectedCategory,
     required this.hasCategories,
     required this.onStockFilterChanged,
@@ -867,6 +870,7 @@ class _CatalogFilterChips extends StatelessWidget {
   });
 
   final ProductStockFilter stockFilter;
+  final int lowStockCount;
   final String? selectedCategory;
   final bool hasCategories;
   final ValueChanged<ProductStockFilter> onStockFilterChanged;
@@ -904,6 +908,12 @@ class _CatalogFilterChips extends StatelessWidget {
       children: [
         stockChip(const Key('catalog-stock-all'), 'Semua', ProductStockFilter.all),
         stockChip(const Key('catalog-stock-in'), 'Tersedia', ProductStockFilter.inStock),
+        if (lowStockCount > 0 || stockFilter == ProductStockFilter.lowStock)
+          stockChip(
+            const Key('catalog-stock-low'),
+            lowStockCount > 0 ? 'Menipis ($lowStockCount)' : 'Menipis',
+            ProductStockFilter.lowStock,
+          ),
         stockChip(const Key('catalog-stock-out'), 'Habis', ProductStockFilter.outOfStock),
         if (hasCategories)
           ActionChip(

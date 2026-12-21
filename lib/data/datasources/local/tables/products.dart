@@ -23,6 +23,8 @@ class Products extends Table {
   IntColumn get sellingPrice => integer().withDefault(const Constant(0)).check(sellingPrice.isBiggerOrEqualValue(0))();
   // ignore: recursive_getters
   IntColumn get currentStock => integer().withDefault(const Constant(0)).check(currentStock.isBiggerOrEqualValue(0))();
+  // ignore: recursive_getters
+  IntColumn get minStock => integer().withDefault(const Constant(0)).check(minStock.isBiggerOrEqualValue(0))();
   TextColumn get status => text().map(const ProductStatusConverter())();
   TextColumn get syncStatus => text().map(const SyncStatusConverter())();
   TextColumn get syncErrorCode => text().nullable()();

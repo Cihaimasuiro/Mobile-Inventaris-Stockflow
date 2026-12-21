@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,16 +24,22 @@ import 'package:stokflow/presentation/audit/audit_log_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/catalog/product_tile.dart';
+import 'package:stokflow/presentation/history/history_screen.dart';
 import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
 import 'package:stokflow/presentation/profile/profile_screen.dart';
 import 'package:stokflow/presentation/reports/reports_screen.dart';
 
 class _RecordingReportSharer implements ReportSharer {
-  final List<({String filename, String content, String? subject})> shared = [];
+  final List<({String filename, Uint8List bytes, String mimeType, String? subject})> shared = [];
 
   @override
-  Future<void> shareCsv({required String filename, required String content, String? subject}) async {
-    shared.add((filename: filename, content: content, subject: subject));
+  Future<void> shareFile({
+    required String filename,
+    required Uint8List bytes,
+    required String mimeType,
+    String? subject,
+  }) async {
+    shared.add((filename: filename, bytes: bytes, mimeType: mimeType, subject: subject));
   }
 }
 
@@ -160,23 +168,69 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(shareBtn);
       await tester.pumpAndSettle();
-      expect(find.text('Laporan posisi stok siap dibagikan.'), findsOneWidget);
+      expect(find.text('Laporan posisi stok (CSV) siap dibagikan.'), findsOneWidget);
 
       expect(h.sharer.shared.length, 1);
       expect(h.sharer.shared.single.filename, endsWith('.csv'));
-      expect(h.sharer.shared.single.content, contains('Nilai Modal Aset'));
+      expect(h.sharer.shared.single.mimeType, 'text/csv');
+      expect(utf8.decode(h.sharer.shared.single.bytes), contains('Nilai Modal Aset'));
       expect(h.backend.auditLogs.any((l) => l.action == AuditAction.reportExported), isTrue);
 
-      // Tutup SnackBar pertama lalu bagikan CSV transaksi.
+      // Pindah ke format Excel (.xlsx) lalu bagikan posisi stok.
       ScaffoldMessenger.of(tester.element(find.byType(ReportsScreen))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      final excelChip = find.byKey(const Key('reports-format-excel'));
+      await tester.ensureVisible(excelChip);
+      await tester.tap(excelChip);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(shareBtn);
+      await tester.tap(shareBtn);
+      await tester.pumpAndSettle();
+      expect(h.sharer.shared.length, 2);
+      expect(h.sharer.shared.last.filename, endsWith('.xlsx'));
+      expect(h.sharer.shared.last.bytes.take(2).toList(), [0x50, 0x4B]);
+
+      // Pindah ke format PDF lalu bagikan riwayat transaksi.
+      ScaffoldMessenger.of(tester.element(find.byType(ReportsScreen))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      final pdfChip = find.byKey(const Key('reports-format-pdf'));
+      await tester.ensureVisible(pdfChip);
+      await tester.tap(pdfChip);
       await tester.pumpAndSettle();
       final txShareBtn = find.byKey(const Key('reports-export-tx-share'));
       await tester.ensureVisible(txShareBtn);
       await tester.pumpAndSettle();
       await tester.tap(txShareBtn);
       await tester.pumpAndSettle();
+      expect(h.sharer.shared.length, 3);
+      expect(h.sharer.shared.last.filename, endsWith('.pdf'));
+      expect(h.sharer.shared.last.mimeType, 'application/pdf');
+      expect(ascii.decode(h.sharer.shared.last.bytes.take(5).toList()), '%PDF-');
+    });
+
+    testWidgets('HistoryScreen dapat mengekspor riwayat transaksi dalam format Excel (.xlsx) dan PDF', (tester) async {
+      final h = await _pumpScreen(tester, home: const HistoryScreen());
+
+      // Buka sheet ekspor lalu pilih Excel (.xlsx).
+      await tester.tap(find.byKey(const Key('history-export-csv')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-export-excel')));
+      await tester.pumpAndSettle();
+      expect(h.sharer.shared.length, 1);
+      expect(h.sharer.shared.last.filename, endsWith('.xlsx'));
+      expect(h.sharer.shared.last.bytes.take(2).toList(), [0x50, 0x4B]);
+
+      // Tutup SnackBar lalu ekspor PDF.
+      ScaffoldMessenger.of(tester.element(find.byType(HistoryScreen))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-export-csv')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('history-export-pdf')));
+      await tester.pumpAndSettle();
       expect(h.sharer.shared.length, 2);
-      expect(h.sharer.shared.last.content, contains('Nomor Transaksi'));
+      expect(h.sharer.shared.last.filename, endsWith('.pdf'));
+      expect(ascii.decode(h.sharer.shared.last.bytes.take(5).toList()), '%PDF-');
+      expect(h.backend.auditLogs.where((l) => l.action == AuditAction.reportExported).length, 2);
     });
 
     testWidgets('menolak peran STAFF dan tidak merender angka nilai modal', (tester) async {

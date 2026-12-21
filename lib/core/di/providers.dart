@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/enums.dart';
+import '../../domain/entities/staff_member.dart';
 import '../../domain/entities/sync_summary.dart';
 import '../../domain/repositories/audit_log_repository.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/product_repository.dart';
+import '../../domain/repositories/staff_repository.dart';
 import '../../domain/repositories/sync_repository.dart';
 import '../../domain/repositories/transaction_repository.dart';
 import '../observability/error_reporter.dart';
@@ -45,10 +47,28 @@ class _NoopAuditLogRepository implements AuditLogRepository {
 
 final auditLogRepositoryProvider = Provider<AuditLogRepository>((ref) => const _NoopAuditLogRepository());
 
+/// Fallback aman bila tes widget terisolasi belum meng-override staffRepositoryProvider.
+class _NoopStaffRepository implements StaffRepository {
+  const _NoopStaffRepository();
+
+  @override
+  Stream<List<StaffMember>> watchStaff({bool includeInactive = true}) => Stream.value(const []);
+
+  @override
+  Future<StaffMember> createStaff({required String name, required String identifier}) =>
+      throw UnimplementedError('staffRepositoryProvider belum di-override.');
+
+  @override
+  Future<StaffMember> setStatus(String id, StaffStatus status) =>
+      throw UnimplementedError('staffRepositoryProvider belum di-override.');
+}
+
+final staffRepositoryProvider = Provider<StaffRepository>((ref) => const _NoopStaffRepository());
+
 /// Pencatat crash & error ter-sanitasi (zero JWT/PII).
 final errorReporterProvider = Provider<ErrorReporter>((ref) => ErrorReporter());
 
-/// Pembagi file CSV ke aplikasi eksternal (WhatsApp/Excel/Drive).
+/// Pembagi file laporan (CSV, Excel `.xlsx`, PDF) ke aplikasi eksternal (WhatsApp/Excel/Drive).
 final reportSharerProvider = Provider<ReportSharer>((ref) => const SharePlusReportSharer());
 
 /// Sesi aktif (`null` = belum login). Repository asli dibuat per sesi dari nilai ini.

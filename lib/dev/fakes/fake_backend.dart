@@ -5,6 +5,7 @@ import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/product.dart';
+import '../../domain/entities/staff_member.dart';
 import '../../domain/entities/stock_transaction.dart';
 
 /// Penyimpan data in-memory bersama untuk semua fake repository (khusus dev dan tes).
@@ -21,6 +22,7 @@ class FakeBackend {
   final List<Product> products = [];
   final List<StockTransaction> transactions = [];
   final List<AuditLog> auditLogs = [];
+  final List<StaffMember> staffMembers = [];
 
   final StreamController<void> _changes = StreamController<void>.broadcast(sync: true);
 

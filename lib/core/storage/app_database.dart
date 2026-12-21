@@ -8,6 +8,7 @@ import '../../data/datasources/local/daos/audit_log_dao.dart';
 import '../../data/datasources/local/daos/business_dao.dart';
 import '../../data/datasources/local/daos/product_dao.dart';
 import '../../data/datasources/local/daos/pull_merge_dao.dart';
+import '../../data/datasources/local/daos/staff_dao.dart';
 import '../../data/datasources/local/daos/sync_dao.dart';
 import '../../data/datasources/local/daos/sync_queue_dao.dart';
 import '../../data/datasources/local/daos/transaction_dao.dart';
@@ -15,6 +16,7 @@ import '../../data/datasources/local/enum_converters.dart';
 import '../../data/datasources/local/tables/audit_logs.dart';
 import '../../data/datasources/local/tables/businesses.dart';
 import '../../data/datasources/local/tables/products.dart';
+import '../../data/datasources/local/tables/staff_members.dart';
 import '../../data/datasources/local/tables/stock_transaction_items.dart';
 import '../../data/datasources/local/tables/stock_transactions.dart';
 import '../../data/datasources/local/tables/sync_states.dart';
@@ -22,11 +24,11 @@ import '../../data/datasources/local/tables/sync_states.dart';
 part 'app_database.g.dart';
 
 /// Database lokal offline-first (SQLite lewat Drift).
-/// Skema v1: MVP Fase 1. Skema v2: `products.category` + tabel `audit_logs` (Fase 2).
-/// Skema v3: `businesses.logo_path` untuk logo toko lokal terisolasi per `business_id`.
+/// v1: MVP Fase 1 | v2: `products.category` + `audit_logs` | v3: `businesses.logo_path`
+/// v4: `products.min_stock` (Fase 3A Low Stock) + `staff_members` (Fase 2 Kelola Staf).
 @DriftDatabase(
-  tables: [Businesses, Products, StockTransactions, StockTransactionItems, SyncStates, AuditLogs],
-  daos: [BusinessDao, ProductDao, TransactionDao, SyncDao, SyncQueueDao, PullMergeDao, AuditLogDao],
+  tables: [Businesses, Products, StockTransactions, StockTransactionItems, SyncStates, AuditLogs, StaffMembers],
+  daos: [BusinessDao, ProductDao, TransactionDao, SyncDao, SyncQueueDao, PullMergeDao, AuditLogDao, StaffDao],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
@@ -35,7 +37,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'stokflow'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -49,6 +51,11 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await migrator.addColumn(businesses, businesses.logoPath);
+      }
+      if (from < 4) {
+        await migrator.addColumn(products, products.minStock);
+        await migrator.createTable(staffMembers);
+        await migrator.createIndex(ixStaffBusiness);
       }
     },
     beforeOpen: (details) async {

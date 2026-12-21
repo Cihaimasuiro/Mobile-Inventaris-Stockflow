@@ -12,11 +12,13 @@ import 'package:stokflow/presentation/catalog/home_screen.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
 import 'package:stokflow/presentation/history/history_screen.dart';
 import 'package:stokflow/presentation/history/transaction_detail_screen.dart';
+import 'package:stokflow/presentation/opname/stock_opname_screen.dart';
 import 'package:stokflow/presentation/profile/profile_screen.dart';
 import 'package:stokflow/presentation/reports/reports_screen.dart';
 import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
 import 'package:stokflow/presentation/shared/stokflow_logo.dart';
+import 'package:stokflow/presentation/staff/staff_management_screen.dart';
 import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
 /// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 08 & Profil).
@@ -28,6 +30,8 @@ abstract final class AppRoutes {
   static const String profile = '/profile';
   static const String reports = '/reports';
   static const String auditLogs = '/audit-logs';
+  static const String staff = '/staff';
+  static const String stockOpname = '/stock-opname';
   static const String scan = '/scan';
   static const String newProduct = '/products/new';
   static const String newTransaction = '/transactions/new';
@@ -81,6 +85,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: AppRoutes.profile, parentNavigatorKey: rootKey, builder: (_, _) => const ProfileScreen()),
       GoRoute(path: AppRoutes.reports, parentNavigatorKey: rootKey, builder: (_, _) => const ReportsScreen()),
       GoRoute(path: AppRoutes.auditLogs, parentNavigatorKey: rootKey, builder: (_, _) => const AuditLogScreen()),
+      GoRoute(path: AppRoutes.staff, parentNavigatorKey: rootKey, builder: (_, _) => const StaffManagementScreen()),
+      GoRoute(path: AppRoutes.stockOpname, parentNavigatorKey: rootKey, builder: (_, _) => const StockOpnameScreen()),
       GoRoute(
         path: AppRoutes.scan,
         parentNavigatorKey: rootKey,

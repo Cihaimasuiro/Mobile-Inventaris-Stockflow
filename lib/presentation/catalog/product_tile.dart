@@ -134,16 +134,26 @@ class ProductTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
-                        color: isArchived ? AppColors.muted : AppColors.primaryText,
+                        color: isArchived
+                            ? AppColors.muted
+                            : p.isLowStock
+                            ? (p.currentStock == 0 ? AppColors.error : AppColors.pendingText)
+                            : AppColors.primaryText,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      p.unit,
+                      p.isLowStock ? '${p.unit} · Min ${p.minStock}' : p.unit,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: p.isLowStock ? 11 : 12,
+                        fontWeight: p.isLowStock ? FontWeight.w600 : FontWeight.w400,
+                        color: p.isLowStock
+                            ? (p.currentStock == 0 ? AppColors.error : AppColors.pendingText)
+                            : AppColors.muted,
+                      ),
                     ),
                   ],
                 ),

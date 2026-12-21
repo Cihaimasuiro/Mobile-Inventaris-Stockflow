@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,6 +34,7 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   final _name = TextEditingController();
   final _category = TextEditingController();
+  final _minStock = TextEditingController();
   final _barcode = TextEditingController();
   final _costPrice = TextEditingController();
   final _sellingPrice = TextEditingController();
@@ -55,7 +57,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _category, _barcode, _costPrice, _sellingPrice]) {
+    for (final c in [_name, _category, _minStock, _barcode, _costPrice, _sellingPrice]) {
       c.dispose();
     }
     super.dispose();
@@ -66,6 +68,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     _initialized = true;
     _name.text = product.name;
     _category.text = product.category ?? '';
+    _minStock.text = product.minStock > 0 ? '${product.minStock}' : '';
     _barcode.text = product.skuBarcode ?? '';
     _unit = product.unit;
     _costPrice.text = product.costPrice > 0 ? formatRupiahInput(product.costPrice) : '';
@@ -106,17 +109,23 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     final parsedCost = costText.isEmpty ? 0 : parseRupiahInput(costText);
     final sellText = _sellingPrice.text.trim();
     final parsedSell = parseRupiahInput(sellText);
+    final minStockText = _minStock.text.trim();
+    final parsedMinStock = minStockText.isEmpty ? 0 : parseStockInput(minStockText);
 
     final input = ProductInput(
       name: _name.text,
       unit: _unit,
       sellingPrice: parsedSell ?? 0,
       costPrice: parsedCost ?? 0,
+      minStock: parsedMinStock ?? 0,
       skuBarcode: _barcode.text,
       category: _category.text,
     );
 
     final errors = validateProductInput(input);
+    if (minStockText.isNotEmpty && parsedMinStock == null) {
+      errors['minStock'] = 'Stok minimum harus berupa angka.';
+    }
     if (costText.isNotEmpty && parsedCost == null) {
       errors['costPrice'] = 'Harga modal harus berupa angka.';
     }
@@ -322,7 +331,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           final editable = canManage && !isArchived && !_submitting;
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 72),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -507,6 +516,19 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                     onChanged: (_) => _clearFieldError('sellingPrice'),
                     onSubmitted: editable ? (_) => _update() : null,
                   ),
+                const SizedBox(height: 12),
+                ProductTextField(
+                  fieldKey: const Key('product-min-stock'),
+                  label: 'Batas Stok Minimum (Opsional)',
+                  controller: _minStock,
+                  hint: '0 (nonaktif)',
+                  error: _fieldErrors['minStock'],
+                  enabled: editable,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+                  onChanged: (_) => _clearFieldError('minStock'),
+                ),
                 if (canManage) ...[
                   const SizedBox(height: 16),
                   const Divider(height: 1, color: AppColors.line),

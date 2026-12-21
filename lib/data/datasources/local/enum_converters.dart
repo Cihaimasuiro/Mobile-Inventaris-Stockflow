@@ -62,3 +62,13 @@ class AuditActionConverter extends TypeConverter<AuditAction, String> {
   @override
   String toSql(AuditAction value) => value.wire;
 }
+
+class StaffStatusConverter extends TypeConverter<StaffStatus, String> {
+  const StaffStatusConverter();
+
+  @override
+  StaffStatus fromSql(String fromDb) => StaffStatus.fromWire(fromDb);
+
+  @override
+  String toSql(StaffStatus value) => value.wire;
+}

@@ -103,6 +103,7 @@ class InMemoryProductRepository implements ProductRepository {
       costPrice: input.costPrice,
       sellingPrice: input.sellingPrice,
       currentStock: initialStock,
+      minStock: input.minStock,
       status: ProductStatus.active,
       syncStatus: SyncStatus.pending,
       createdAt: now,
@@ -140,6 +141,7 @@ class InMemoryProductRepository implements ProductRepository {
       unit: input.unit.trim(),
       costPrice: input.costPrice,
       sellingPrice: input.sellingPrice,
+      minStock: input.minStock,
       skuBarcode: barcode,
       syncStatus: SyncStatus.pending,
       syncErrorCode: null,
@@ -227,6 +229,8 @@ class InMemoryProductRepository implements ProductRepository {
           break;
         case ProductStockFilter.inStock:
           if (p.currentStock <= 0) return false;
+        case ProductStockFilter.lowStock:
+          if (!p.isLowStock) return false;
         case ProductStockFilter.outOfStock:
           if (p.currentStock != 0) return false;
       }

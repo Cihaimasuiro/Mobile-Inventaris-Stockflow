@@ -53,6 +53,12 @@ class AuthSession {
   /// Ubah profil toko & logo toko khusus Owner/Admin.
   bool get canEditProfile => role != UserRole.staff;
 
+  /// Kelola akun staf toko khusus Owner/Admin (PRD Fase 2).
+  bool get canManageStaff => role != UserRole.staff;
+
+  /// Stock Opname terpandu khusus Owner/Admin (PRD Fase 3A).
+  bool get canRunStockOpname => role != UserRole.staff;
+
   AuthSession copyWith({
     String? userName,
     String? businessName,

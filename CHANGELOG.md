@@ -8,9 +8,16 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
-### Planned (Menuju `v1.0.0`)
-- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis).
+### Added
+- **Ekspor Laporan Multi-Format (CSV, Excel `.xlsx`, PDF):** seluruh ekspor di **Laporan & Aset** (Posisi Stok & Riwayat Transaksi) serta **Riwayat** kini mendukung **CSV (UTF-8)**, **Excel (`.xlsx`)** 2-sheet dengan tipe angka asli & sanitasi formula injection (OWASP CWE-1236), serta **PDF A4 Landscape** multi-halaman dengan kepatuhan RBAC penuh.
+- **Kelola Staf & Akses (`/staff`, Penutup Fase 2 Mobile):** Pemilik (`OWNER`) dapat menambah staf (`email`/`HP`), mengaktifkan/menonaktifkan staf secara lunak, melihat ringkasan batasan RBAC, dan merekam perubahan di Jejak Audit (terisolasi per `business_id` pada skema Drift v4).
+- **Low Stock Alert & Batas Stok Minimum (Fase 3A):** kolom `min_stock` opsional pada Tambah/Detail Produk (migrasi Drift `v1 → v4`), chip filter **Menipis (N)** reaktif di Beranda, indikator `Min N` di katalog, dan banner peringatan cepat di **Laporan & Aset**.
+- **Stock Opname Terpandu (`/stock-opname`, Fase 3A):** hitung stok fisik (dukungan scan barcode & tombol cepat **Sesuai**), hitung selisih otomatis (`+`/`-`), lalu terapkan penyesuaian sebagai transaksi standar `STOCK_IN`/`STOCK_OUT` agar menjaga aturan anti-stok-minus, `unit_cost_snapshot`, dan sinkronisasi backend produksi.
+
+### Planned (Menuju `v1.0.0` & Fase 3B)
+- Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
 - Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+- Cetak label/struk Bluetooth thermal, manajemen Supplier & PO, serta Batch/Expired Date (FEFO).
 
 ---
 

@@ -8,6 +8,7 @@ class ProductInput {
     required this.unit,
     required this.sellingPrice,
     this.costPrice = 0,
+    this.minStock = 0,
     this.skuBarcode,
     this.category,
   });
@@ -16,6 +17,9 @@ class ProductInput {
   final String unit;
   final int sellingPrice;
   final int costPrice;
+
+  /// Batas minimum peringatan stok menipis (`0` = nonaktif).
+  final int minStock;
   final String? skuBarcode;
   final String? category;
 }

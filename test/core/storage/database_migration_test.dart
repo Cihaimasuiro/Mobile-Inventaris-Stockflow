@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/repositories/drift_audit_log_repository.dart';
 import 'package:stokflow/data/repositories/drift_product_repository.dart';
+import 'package:stokflow/data/repositories/drift_staff_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
@@ -94,7 +95,7 @@ class _LegacyV1Database extends GeneratedDatabase {
 }
 
 void main() {
-  test('migrasi Drift v1 -> v3 mempertahankan 100% data produk/transaksi dan mengaktifkan kategori, audit_logs, serta logo_path', () async {
+  test('migrasi Drift v1 -> v4 mempertahankan 100% data dan mengaktifkan kategori, audit_logs, logo_path, min_stock, serta staff_members', () async {
     final tempDir = await Directory.systemTemp.createTemp('stokflow_mig_v1_v2_');
     addTearDown(() => tempDir.delete(recursive: true));
     final dbFile = File('${tempDir.path}${Platform.pathSeparator}stokflow.sqlite');
@@ -123,12 +124,12 @@ void main() {
     );
     await v1.close();
 
-    // 2. Buka file yang sama dengan AppDatabase v3 -> memicu onUpgrade(1 -> 3).
+    // 2. Buka file yang sama dengan AppDatabase v4 -> memicu onUpgrade(1 -> 4).
     final v2 = AppDatabase(NativeDatabase(dbFile));
     addTearDown(v2.close);
 
     final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(userVersion, 3);
+    expect(userVersion, 4);
 
     // Pastikan kolom businesses.logo_path tersedia dan data bisnis v1 tetap utuh.
     final migratedBiz = await v2.businessDao.getById('biz-1');
@@ -179,17 +180,32 @@ void main() {
         unit: 'pcs',
         costPrice: 8500,
         sellingPrice: 15000,
+        minStock: 30,
         skuBarcode: '8991001',
         category: 'Minuman',
       ),
     );
     expect(updated.category, 'Minuman');
     expect(updated.currentStock, 27);
+    expect(updated.minStock, 30);
+    expect(updated.isLowStock, isTrue);
     expect(await productRepo.watchCategories().first, ['Minuman']);
+    final lowList = await productRepo.watchProducts(stockFilter: ProductStockFilter.lowStock).first;
+    expect(lowList.map((p) => p.id), ['prod-1']);
+
+    // Pastikan tabel staff_members v4 aktif dengan isolasi businessId dan audit log.
+    final staffRepo = DriftStaffRepository(v2, session);
+    final createdStaff = await staffRepo.createStaff(name: 'Rina Kasir', identifier: '081234567890');
+    expect(createdStaff.isActive, isTrue);
+    expect(createdStaff.businessId, 'biz-1');
+    final deactivated = await staffRepo.setStatus(createdStaff.id, StaffStatus.inactive);
+    expect(deactivated.isActive, isFalse);
 
     final logs = await auditRepo.watchLogs().first;
-    expect(logs.length, 1);
-    expect(logs.single.action, AuditAction.productUpdated);
-    expect(logs.single.businessId, 'biz-1');
+    expect(
+      logs.map((l) => l.action),
+      containsAll([AuditAction.productUpdated, AuditAction.staffCreated, AuditAction.staffStatusChanged]),
+    );
+    expect(logs.every((l) => l.businessId == 'biz-1'), isTrue);
   });
 }

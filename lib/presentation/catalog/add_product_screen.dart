@@ -29,6 +29,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   late final TextEditingController _barcode;
   final _name = TextEditingController();
   final _category = TextEditingController();
+  final _minStock = TextEditingController();
   final _initialStock = TextEditingController();
   final _costPrice = TextEditingController();
   final _sellingPrice = TextEditingController();
@@ -46,7 +47,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
   @override
   void dispose() {
-    for (final c in [_barcode, _name, _category, _initialStock, _costPrice, _sellingPrice]) {
+    for (final c in [_barcode, _name, _category, _minStock, _initialStock, _costPrice, _sellingPrice]) {
       c.dispose();
     }
     super.dispose();
@@ -73,6 +74,8 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   Future<void> _submit() async {
     final stockText = _initialStock.text.trim();
     final parsedStock = stockText.isEmpty ? 0 : parseStockInput(stockText);
+    final minStockText = _minStock.text.trim();
+    final parsedMinStock = minStockText.isEmpty ? 0 : parseStockInput(minStockText);
     final costText = _costPrice.text.trim();
     final parsedCost = costText.isEmpty ? 0 : parseRupiahInput(costText);
     final sellText = _sellingPrice.text.trim();
@@ -83,6 +86,7 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
       unit: _unit,
       sellingPrice: parsedSell ?? 0,
       costPrice: parsedCost ?? 0,
+      minStock: parsedMinStock ?? 0,
       skuBarcode: _barcode.text,
       category: _category.text,
     );
@@ -90,6 +94,9 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     final errors = validateProductInput(input, initialStock: parsedStock ?? 0);
     if (stockText.isNotEmpty && parsedStock == null) {
       errors['initialStock'] = 'Stok awal harus berupa angka.';
+    }
+    if (minStockText.isNotEmpty && parsedMinStock == null) {
+      errors['minStock'] = 'Stok minimum harus berupa angka.';
     }
     if (costText.isNotEmpty && parsedCost == null) {
       errors['costPrice'] = 'Harga modal harus berupa angka.';
@@ -213,12 +220,36 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
             onChanged: (_) => _clearFieldError('name'),
           ),
           const SizedBox(height: 16),
-          ProductCategoryField(
-            label: 'Kategori (Opsional)',
-            controller: _category,
-            error: _fieldErrors['category'],
-            enabled: enabled,
-            onChanged: (_) => setState(() => _clearFieldError('category')),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 6,
+                child: ProductCategoryField(
+                  label: 'Kategori (Opsional)',
+                  controller: _category,
+                  error: _fieldErrors['category'],
+                  enabled: enabled,
+                  onChanged: (_) => setState(() => _clearFieldError('category')),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 4,
+                child: ProductTextField(
+                  fieldKey: const Key('product-min-stock'),
+                  label: 'Stok Min',
+                  controller: _minStock,
+                  hint: '0',
+                  error: _fieldErrors['minStock'],
+                  enabled: enabled,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+                  onChanged: (_) => _clearFieldError('minStock'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           Row(

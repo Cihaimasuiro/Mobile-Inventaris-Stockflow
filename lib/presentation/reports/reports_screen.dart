@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/errors/error_messages.dart';
@@ -8,6 +9,7 @@ import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/csv_exporter.dart';
+import 'package:stokflow/core/utils/report_exporter.dart';
 import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inventory_summary.dart';
@@ -19,7 +21,7 @@ import 'package:stokflow/presentation/shared/back_navigation.dart';
 
 enum _ExportRange { all, today, last7Days, last30Days }
 
-/// Layar 09 (Fase 2): Ringkasan Aset & Stok + Ekspor Laporan CSV (PRD Bagian 21).
+/// Layar 09 (Fase 2): Ringkasan Aset & Stok + Ekspor Laporan CSV, Excel (.xlsx), & PDF (PRD Bagian 21).
 /// Khusus Pemilik (`OWNER`); peran `STAFF` ditolak agar harga modal & valuasi aset tetap terlindungi.
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
@@ -30,6 +32,7 @@ class ReportsScreen extends ConsumerStatefulWidget {
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   _ExportRange _txRange = _ExportRange.last30Days;
+  ReportExportFormat _exportFormat = ReportExportFormat.csv;
   bool _exporting = false;
 
   (DateTime?, DateTime?) _resolveRange() {
@@ -63,10 +66,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     try {
       final session = ref.read(sessionProvider).value;
       final includeCost = session?.canViewCostPrice ?? true;
-      final csv = buildStockCsv(products, includeCostPrice: includeCost);
-      final filename = buildCsvFilename('stok', clock.now());
+      final now = clock.now();
 
       if (copyOnly) {
+        final csv = buildStockCsv(products, includeCostPrice: includeCost);
+        final filename = buildCsvFilename('stok', now);
         await Clipboard.setData(ClipboardData(text: csv));
         await ref
             .read(auditLogRepositoryProvider)
@@ -78,11 +82,20 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             );
         _showMessage('CSV posisi stok (${products.length} produk) disalin ke clipboard.');
       } else {
+        final file = await buildStockReportFile(
+          products,
+          format: _exportFormat,
+          generatedAt: now,
+          businessName: session?.businessName ?? '',
+          businessCode: session?.businessCode ?? '',
+          includeCostPrice: includeCost,
+        );
         await ref
             .read(reportSharerProvider)
-            .shareCsv(
-              filename: filename,
-              content: csv,
+            .shareFile(
+              filename: file.filename,
+              bytes: file.bytes,
+              mimeType: file.mimeType,
               subject: 'Laporan Posisi Stok - ${session?.businessName ?? ''}',
             );
         await ref
@@ -90,10 +103,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             .record(
               action: AuditAction.reportExported,
               entityType: 'REPORT',
-              entityId: filename,
-              summary: 'Bagikan CSV Posisi Stok (${products.length} produk)',
+              entityId: file.filename,
+              summary: 'Bagikan ${_exportFormat.shortLabel} Posisi Stok (${products.length} produk)',
             );
-        _showMessage('Laporan posisi stok siap dibagikan.');
+        _showMessage('Laporan posisi stok (${_exportFormat.shortLabel}) siap dibagikan.');
       }
     } on Object catch (e) {
       _showMessage(messageOf(e));
@@ -115,10 +128,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               .read(transactionRepositoryProvider)
               .watchTransactions(startDate: start, endDate: end, limit: 10000)
               .first;
-      final csv = buildTransactionCsv(transactions, includeCostPrice: includeCost);
-      final filename = buildCsvFilename('transaksi', clock.now());
+      final now = clock.now();
+      final period = _rangeLabel(_txRange);
 
       if (copyOnly) {
+        final csv = buildTransactionCsv(transactions, includeCostPrice: includeCost);
+        final filename = buildCsvFilename('transaksi', now);
         await Clipboard.setData(ClipboardData(text: csv));
         await ref
             .read(auditLogRepositoryProvider)
@@ -126,15 +141,25 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               action: AuditAction.reportExported,
               entityType: 'REPORT',
               entityId: filename,
-              summary: 'Salin CSV Riwayat Transaksi (${transactions.length} transaksi, ${_rangeLabel(_txRange)})',
+              summary: 'Salin CSV Riwayat Transaksi (${transactions.length} transaksi, $period)',
             );
         _showMessage('CSV riwayat (${transactions.length} transaksi) disalin ke clipboard.');
       } else {
+        final file = await buildTransactionReportFile(
+          transactions,
+          format: _exportFormat,
+          generatedAt: now,
+          businessName: session?.businessName ?? '',
+          businessCode: session?.businessCode ?? '',
+          periodLabel: period,
+          includeCostPrice: includeCost,
+        );
         await ref
             .read(reportSharerProvider)
-            .shareCsv(
-              filename: filename,
-              content: csv,
+            .shareFile(
+              filename: file.filename,
+              bytes: file.bytes,
+              mimeType: file.mimeType,
               subject: 'Laporan Riwayat Transaksi - ${session?.businessName ?? ''}',
             );
         await ref
@@ -142,10 +167,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             .record(
               action: AuditAction.reportExported,
               entityType: 'REPORT',
-              entityId: filename,
-              summary: 'Bagikan CSV Riwayat Transaksi (${transactions.length} transaksi, ${_rangeLabel(_txRange)})',
+              entityId: file.filename,
+              summary:
+                  'Bagikan ${_exportFormat.shortLabel} Riwayat Transaksi (${transactions.length} transaksi, $period)',
             );
-        _showMessage('Laporan riwayat transaksi siap dibagikan.');
+        _showMessage('Laporan riwayat transaksi (${_exportFormat.shortLabel}) siap dibagikan.');
       }
     } on Object catch (e) {
       _showMessage(messageOf(e));
@@ -219,6 +245,44 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 _AssetValuationCard(summary: summary),
                 const SizedBox(height: 12),
                 _StockCompositionCard(summary: summary),
+                if (summary.lowStockSkuCount > 0) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const Key('reports-low-stock-alert'),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.pendingTint,
+                      borderRadius: BorderRadius.circular(kCardRadius),
+                      border: Border.all(color: AppColors.pending.withValues(alpha: 0.4)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.pendingText),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${summary.lowStockSkuCount} produk mencapai batas stok minimum.',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.pendingText,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('reports-open-opname'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            foregroundColor: AppColors.pendingText,
+                          ),
+                          onPressed: () => context.push(AppRoutes.stockOpname),
+                          child: const Text('Opname', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (summary.categories.isNotEmpty) ...[
                   const SizedBox(height: 20),
                   const _SectionLabel('RINGKASAN PER KATEGORI'),
@@ -226,11 +290,37 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   _CategoryBreakdownCard(categories: summary.categories),
                 ],
                 const SizedBox(height: 20),
-                const _SectionLabel('EKSPOR LAPORAN CSV (EXCEL / WHATSAPP)'),
+                const _SectionLabel('EKSPOR LAPORAN (CSV / EXCEL / PDF)'),
                 const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final fmt in ReportExportFormat.values)
+                      ChoiceChip(
+                        key: Key('reports-format-${fmt.name}'),
+                        label: Text(fmt.label),
+                        selected: _exportFormat == fmt,
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        selectedColor: AppColors.primary,
+                        backgroundColor: AppColors.white,
+                        side: BorderSide(color: _exportFormat == fmt ? AppColors.primary : AppColors.lineStrong),
+                        shape: const StadiumBorder(),
+                        labelStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: _exportFormat == fmt ? FontWeight.w700 : FontWeight.w600,
+                          color: _exportFormat == fmt ? AppColors.white : AppColors.inkSoft,
+                        ),
+                        onSelected: (_) => setState(() => _exportFormat = fmt),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 _ExportCard(
                   title: 'Laporan Posisi Stok',
-                  subtitle: '${products.length} produk terdaftar · Format CSV UTF-8',
+                  subtitle: '${products.length} produk terdaftar · Format ${_exportFormat.label}',
+                  shareLabel: 'Bagikan ${_exportFormat.shortLabel}',
                   exporting: _exporting,
                   shareKey: const Key('reports-export-stock-share'),
                   copyKey: const Key('reports-export-stock-copy'),
@@ -240,7 +330,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 const SizedBox(height: 10),
                 _ExportCard(
                   title: 'Laporan Riwayat Transaksi',
-                  subtitle: '$txCount transaksi pada rentang ${_rangeLabel(_txRange)}',
+                  subtitle: '$txCount transaksi (${_rangeLabel(_txRange)}) · Format ${_exportFormat.label}',
+                  shareLabel: 'Bagikan ${_exportFormat.shortLabel}',
                   exporting: _exporting,
                   shareKey: const Key('reports-export-tx-share'),
                   copyKey: const Key('reports-export-tx-copy'),
@@ -547,6 +638,7 @@ class _ExportCard extends StatelessWidget {
   const _ExportCard({
     required this.title,
     required this.subtitle,
+    required this.shareLabel,
     required this.exporting,
     required this.shareKey,
     required this.copyKey,
@@ -557,6 +649,7 @@ class _ExportCard extends StatelessWidget {
 
   final String title;
   final String subtitle;
+  final String shareLabel;
   final bool exporting;
   final Key shareKey;
   final Key copyKey;
@@ -592,7 +685,7 @@ class _ExportCard extends StatelessWidget {
                   style: FilledButton.styleFrom(minimumSize: const Size(0, kMinTouchTarget)),
                   onPressed: exporting ? null : onShare,
                   icon: const Icon(Icons.ios_share_outlined, size: 17),
-                  label: const Text('Bagikan CSV', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(shareLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ),
               const SizedBox(width: 8),
@@ -604,7 +697,7 @@ class _ExportCard extends StatelessWidget {
                 ),
                 onPressed: exporting ? null : onCopy,
                 icon: const Icon(Icons.copy_outlined, size: 16),
-                label: const Text('Salin'),
+                label: const Text('Salin CSV'),
               ),
             ],
           ),

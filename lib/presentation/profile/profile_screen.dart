@@ -421,12 +421,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         onSyncNow: () => _runSyncAction(() => ref.read(syncRepositoryProvider).syncNow()),
                         onRetryFailed: () => _runSyncAction(() => ref.read(syncRepositoryProvider).retryFailed()),
                       ),
-                      if (session.canExportReports || session.canViewAuditLogs) ...[
+                      if (session.canExportReports ||
+                          session.canViewAuditLogs ||
+                          session.canManageStaff ||
+                          session.canRunStockOpname) ...[
                         const SizedBox(height: 24),
                         const _SectionHeading('OPERASIONAL & LAPORAN'),
                         const SizedBox(height: 8),
                         _OperationsSection(
                           onOpenReports: session.canExportReports ? () => context.push(AppRoutes.reports) : null,
+                          onOpenOpname: session.canRunStockOpname ? () => context.push(AppRoutes.stockOpname) : null,
+                          onOpenStaff: session.canManageStaff ? () => context.push(AppRoutes.staff) : null,
                           onOpenAuditLogs: session.canViewAuditLogs ? () => context.push(AppRoutes.auditLogs) : null,
                         ),
                       ],
@@ -965,13 +970,50 @@ class _SyncStatusSection extends StatelessWidget {
 }
 
 class _OperationsSection extends StatelessWidget {
-  const _OperationsSection({this.onOpenReports, this.onOpenAuditLogs});
+  const _OperationsSection({this.onOpenReports, this.onOpenOpname, this.onOpenStaff, this.onOpenAuditLogs});
 
   final VoidCallback? onOpenReports;
+  final VoidCallback? onOpenOpname;
+  final VoidCallback? onOpenStaff;
   final VoidCallback? onOpenAuditLogs;
 
   @override
   Widget build(BuildContext context) {
+    final items = <({Key key, IconData icon, String label, String subtitle, VoidCallback onTap})>[
+      if (onOpenReports != null)
+        (
+          key: const Key('profile-open-reports'),
+          icon: Icons.assessment_outlined,
+          label: 'Laporan & Nilai Aset',
+          subtitle: 'Ringkasan modal aset & ekspor CSV, Excel, PDF',
+          onTap: onOpenReports!,
+        ),
+      if (onOpenOpname != null)
+        (
+          key: const Key('profile-open-opname'),
+          icon: Icons.fact_check_outlined,
+          label: 'Stock Opname Terpandu',
+          subtitle: 'Hitung stok fisik & sesuaikan selisih otomatis',
+          onTap: onOpenOpname!,
+        ),
+      if (onOpenStaff != null)
+        (
+          key: const Key('profile-open-staff'),
+          icon: Icons.group_outlined,
+          label: 'Kelola Staf & Akses',
+          subtitle: 'Atur akun staf dengan batasan harga modal',
+          onTap: onOpenStaff!,
+        ),
+      if (onOpenAuditLogs != null)
+        (
+          key: const Key('profile-open-audit'),
+          icon: Icons.history_outlined,
+          label: 'Jejak Audit Aktivitas',
+          subtitle: 'Riwayat perubahan produk, staf & transaksi',
+          onTap: onOpenAuditLogs!,
+        ),
+    ];
+
     return Container(
       key: const Key('profile-operations-card'),
       decoration: BoxDecoration(
@@ -982,32 +1024,20 @@ class _OperationsSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (onOpenReports != null)
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
             _ActionRow(
-              rowKey: const Key('profile-open-reports'),
-              icon: Icons.assessment_outlined,
-              label: 'Laporan & Nilai Aset',
-              subtitle: 'Ringkasan modal aset & ekspor CSV',
+              rowKey: items[i].key,
+              icon: items[i].icon,
+              label: items[i].label,
+              subtitle: items[i].subtitle,
               borderRadius: BorderRadius.vertical(
-                top: const Radius.circular(kCardRadius),
-                bottom: onOpenAuditLogs == null ? const Radius.circular(kCardRadius) : Radius.zero,
+                top: i == 0 ? const Radius.circular(kCardRadius) : Radius.zero,
+                bottom: i == items.length - 1 ? const Radius.circular(kCardRadius) : Radius.zero,
               ),
-              onTap: onOpenReports!,
+              onTap: items[i].onTap,
             ),
-          if (onOpenReports != null && onOpenAuditLogs != null)
-            const Divider(height: 1, indent: 16, endIndent: 16, color: AppColors.line),
-          if (onOpenAuditLogs != null)
-            _ActionRow(
-              rowKey: const Key('profile-open-audit'),
-              icon: Icons.history_outlined,
-              label: 'Jejak Audit Aktivitas',
-              subtitle: 'Riwayat perubahan produk & transaksi',
-              borderRadius: BorderRadius.vertical(
-                top: onOpenReports == null ? const Radius.circular(kCardRadius) : Radius.zero,
-                bottom: const Radius.circular(kCardRadius),
-              ),
-              onTap: onOpenAuditLogs!,
-            ),
+          ],
         ],
       ),
     );

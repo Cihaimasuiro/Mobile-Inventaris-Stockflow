@@ -15,6 +15,7 @@ class Product {
     required this.syncStatus,
     required this.createdAt,
     required this.updatedAt,
+    this.minStock = 0,
     this.skuBarcode,
     this.category,
     this.syncErrorCode,
@@ -29,6 +30,9 @@ class Product {
   final int costPrice;
   final int sellingPrice;
   final int currentStock;
+
+  /// Batas minimum peringatan stok menipis (PRD Fase 3A). `0` = peringatan nonaktif.
+  final int minStock;
   final ProductStatus status;
   final SyncStatus syncStatus;
   final String? syncErrorCode;
@@ -37,12 +41,16 @@ class Product {
 
   bool get isActive => status == ProductStatus.active;
 
+  /// `true` jika produk aktif, punya batas minimum > 0, dan stok saat ini <= batas minimum.
+  bool get isLowStock => isActive && minStock > 0 && currentStock <= minStock;
+
   Product copyWith({
     String? name,
     String? unit,
     int? costPrice,
     int? sellingPrice,
     int? currentStock,
+    int? minStock,
     ProductStatus? status,
     SyncStatus? syncStatus,
     DateTime? updatedAt,
@@ -58,6 +66,7 @@ class Product {
       costPrice: costPrice ?? this.costPrice,
       sellingPrice: sellingPrice ?? this.sellingPrice,
       currentStock: currentStock ?? this.currentStock,
+      minStock: minStock ?? this.minStock,
       status: status ?? this.status,
       syncStatus: syncStatus ?? this.syncStatus,
       createdAt: createdAt,

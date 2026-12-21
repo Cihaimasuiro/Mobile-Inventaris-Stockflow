@@ -1,21 +1,30 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:share_plus/share_plus.dart';
 
-/// Abstraksi ringan berbagi laporan CSV (mudah diganti stub pada tes widget/unit).
+/// Abstraksi ringan berbagi file laporan (CSV, Excel `.xlsx`, PDF).
+/// Mudah diganti stub pada tes widget/unit.
 abstract interface class ReportSharer {
-  Future<void> shareCsv({required String filename, required String content, String? subject});
+  Future<void> shareFile({
+    required String filename,
+    required Uint8List bytes,
+    required String mimeType,
+    String? subject,
+  });
 }
 
-/// Implementasi standar menggunakan `share_plus` (native share sheet Android/iOS ke WhatsApp/Excel/Drive).
+/// Implementasi standar menggunakan `share_plus` (native share sheet Android/iOS ke WhatsApp/Excel/PDF/Drive).
 class SharePlusReportSharer implements ReportSharer {
   const SharePlusReportSharer();
 
   @override
-  Future<void> shareCsv({required String filename, required String content, String? subject}) async {
-    final bytes = Uint8List.fromList(utf8.encode(content));
-    final file = XFile.fromData(bytes, mimeType: 'text/csv', name: filename);
+  Future<void> shareFile({
+    required String filename,
+    required Uint8List bytes,
+    required String mimeType,
+    String? subject,
+  }) async {
+    final file = XFile.fromData(bytes, mimeType: mimeType, name: filename);
     await SharePlus.instance.share(ShareParams(files: [file], subject: subject ?? filename));
   }
 }

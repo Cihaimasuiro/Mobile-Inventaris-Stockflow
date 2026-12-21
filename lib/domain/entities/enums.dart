@@ -78,8 +78,21 @@ enum UserRole {
   }
 }
 
-/// Filter ketersediaan stok pada katalog produk (Fase 2).
-enum ProductStockFilter { all, inStock, outOfStock }
+/// Filter ketersediaan stok pada katalog produk (Fase 2 & Fase 3A).
+enum ProductStockFilter { all, inStock, lowStock, outOfStock }
+
+/// Status anggota staf toko (PRD Fase 2: aktif / nonaktif lunak tanpa hard delete).
+enum StaffStatus {
+  active('ACTIVE', 'Aktif'),
+  inactive('INACTIVE', 'Nonaktif');
+
+  const StaffStatus(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static StaffStatus fromWire(String value) =>
+      values.firstWhere((e) => e.wire == value.trim().toUpperCase(), orElse: () => StaffStatus.active);
+}
 
 /// Jenis aktivitas penting yang dicatat di jejak audit lokal (`audit_logs`).
 enum AuditAction {
@@ -89,8 +102,11 @@ enum AuditAction {
   productUnarchived('PRODUCT_UNARCHIVED', 'Aktifkan Produk'),
   stockIn('STOCK_IN', 'Barang Masuk'),
   stockOut('STOCK_OUT', 'Barang Keluar'),
+  stockOpnameRecorded('STOCK_OPNAME', 'Stock Opname'),
   reportExported('REPORT_EXPORTED', 'Ekspor Laporan'),
-  profileUpdated('PROFILE_UPDATED', 'Ubah Profil');
+  profileUpdated('PROFILE_UPDATED', 'Ubah Profil'),
+  staffCreated('STAFF_CREATED', 'Tambah Staf'),
+  staffStatusChanged('STAFF_STATUS_CHANGED', 'Status Staf');
 
   const AuditAction(this.wire, this.label);
   final String wire;

@@ -2,6 +2,7 @@ import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/datasources/local/daos/transaction_dao.dart';
 import 'package:stokflow/domain/entities/audit_log.dart';
 import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/domain/entities/staff_member.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 
 /// Baris DB -> entitas domain. Semua waktu dinormalkan ke UTC.
@@ -15,9 +16,21 @@ Product productFromRow(ProductRow r) => Product(
   costPrice: r.costPrice,
   sellingPrice: r.sellingPrice,
   currentStock: r.currentStock,
+  minStock: r.minStock,
   status: r.status,
   syncStatus: r.syncStatus,
   syncErrorCode: r.syncErrorCode,
+  createdAt: r.createdAt.toUtc(),
+  updatedAt: r.updatedAt.toUtc(),
+);
+
+StaffMember staffMemberFromRow(StaffMemberRow r) => StaffMember(
+  id: r.id,
+  businessId: r.businessId,
+  name: r.name,
+  identifier: r.identifier,
+  role: r.role,
+  status: r.status,
   createdAt: r.createdAt.toUtc(),
   updatedAt: r.updatedAt.toUtc(),
 );

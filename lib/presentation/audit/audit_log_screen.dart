@@ -181,10 +181,17 @@ class _AuditRow extends StatelessWidget {
   final AuditLog log;
 
   Color get _accentColor => switch (log.action) {
-    AuditAction.stockIn || AuditAction.productCreated || AuditAction.productUnarchived => AppColors.primaryText,
+    AuditAction.stockIn ||
+    AuditAction.productCreated ||
+    AuditAction.productUnarchived ||
+    AuditAction.staffCreated => AppColors.primaryText,
     AuditAction.stockOut => AppColors.out,
     AuditAction.productArchived => AppColors.error,
-    AuditAction.productUpdated || AuditAction.reportExported || AuditAction.profileUpdated => AppColors.inkSoft,
+    AuditAction.productUpdated ||
+    AuditAction.stockOpnameRecorded ||
+    AuditAction.reportExported ||
+    AuditAction.profileUpdated ||
+    AuditAction.staffStatusChanged => AppColors.inkSoft,
   };
 
   @override

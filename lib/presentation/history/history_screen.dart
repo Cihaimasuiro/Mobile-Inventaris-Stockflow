@@ -10,6 +10,7 @@ import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/csv_exporter.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
+import 'package:stokflow/core/utils/report_exporter.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
@@ -240,7 +241,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Ekspor Riwayat Transaksi (CSV)',
+                'Ekspor Riwayat Transaksi',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
               ),
               const SizedBox(height: 4),
@@ -250,12 +251,31 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               ),
               const SizedBox(height: 8),
               ListTile(
+                key: const Key('history-export-excel'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: const Icon(Icons.table_chart_outlined, color: AppColors.primaryText),
+                title: const Text(
+                  'Bagikan Excel (.xlsx)',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('excel'),
+              ),
+              ListTile(
+                key: const Key('history-export-pdf'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: const Icon(Icons.picture_as_pdf_outlined, color: AppColors.error),
+                title: const Text('Bagikan PDF', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                onTap: () => Navigator.of(sheetContext).pop('pdf'),
+              ),
+              ListTile(
                 key: const Key('history-export-share'),
                 dense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                leading: const Icon(Icons.ios_share_outlined, color: AppColors.primaryText),
-                title: const Text('Bagikan File CSV', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-                onTap: () => Navigator.of(sheetContext).pop('share'),
+                leading: const Icon(Icons.ios_share_outlined, color: AppColors.inkSoft),
+                title: const Text('Bagikan CSV', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                onTap: () => Navigator.of(sheetContext).pop('csv'),
               ),
               ListTile(
                 key: const Key('history-export-copy'),
@@ -284,9 +304,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 .read(transactionRepositoryProvider)
                 .watchTransactions(type: _filter, query: _query, startDate: _startDate, endDate: _endDate, limit: 10000)
                 .first;
-      final csv = buildTransactionCsv(rows, includeCostPrice: includeCost);
-      final filename = buildCsvFilename('transaksi', clock.now());
+      final now = clock.now();
       if (mode == 'copy') {
+        final csv = buildTransactionCsv(rows, includeCostPrice: includeCost);
+        final filename = buildCsvFilename('transaksi', now);
         await Clipboard.setData(ClipboardData(text: csv));
         await ref
             .read(auditLogRepositoryProvider)
@@ -306,17 +327,46 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             ),
           );
       } else {
+        final format = switch (mode) {
+          'excel' => ReportExportFormat.excel,
+          'pdf' => ReportExportFormat.pdf,
+          _ => ReportExportFormat.csv,
+        };
+        final periodLabel = _datePreset == _DatePreset.all ? 'Semua' : _dateLabel;
+        final file = await buildTransactionReportFile(
+          rows,
+          format: format,
+          generatedAt: now,
+          businessName: session?.businessName ?? '',
+          businessCode: session?.businessCode ?? '',
+          periodLabel: periodLabel,
+          includeCostPrice: includeCost,
+        );
         await ref
             .read(reportSharerProvider)
-            .shareCsv(filename: filename, content: csv, subject: 'Laporan Riwayat Transaksi');
+            .shareFile(
+              filename: file.filename,
+              bytes: file.bytes,
+              mimeType: file.mimeType,
+              subject: 'Laporan Riwayat Transaksi - ${session?.businessName ?? ''}',
+            );
         await ref
             .read(auditLogRepositoryProvider)
             .record(
               action: AuditAction.reportExported,
               entityType: 'REPORT',
-              entityId: filename,
-              summary: 'Bagikan CSV Riwayat (${rows.length} transaksi)',
+              entityId: file.filename,
+              summary: 'Bagikan ${format.shortLabel} Riwayat (${rows.length} transaksi)',
             );
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Laporan riwayat (${format.shortLabel}) siap dibagikan.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
       }
     } on Object catch (e) {
       if (!mounted) return;
@@ -476,7 +526,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     if (ref.watch(sessionProvider).value?.canExportReports ?? true) ...[
                       IconButton(
                         key: const Key('history-export-csv'),
-                        tooltip: 'Ekspor CSV',
+                        tooltip: 'Ekspor Laporan',
                         onPressed: _openExportSheet,
                         constraints: const BoxConstraints(minWidth: kMinTouchTarget, minHeight: kMinTouchTarget),
                         icon: const Icon(Icons.download_outlined, color: AppColors.white, size: 20),

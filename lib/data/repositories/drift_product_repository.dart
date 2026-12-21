@@ -109,6 +109,7 @@ class DriftProductRepository implements ProductRepository {
           costPrice: Value(input.costPrice),
           sellingPrice: Value(input.sellingPrice),
           currentStock: Value(initialStock),
+          minStock: Value(input.minStock),
         ),
       );
       await _recordAudit(
@@ -149,6 +150,7 @@ class DriftProductRepository implements ProductRepository {
           category: Value(category),
           costPrice: Value(input.costPrice),
           sellingPrice: Value(input.sellingPrice),
+          minStock: Value(input.minStock),
           skuBarcode: Value(barcode),
           syncStatus: const Value(SyncStatus.pending),
           syncErrorCode: const Value(null),
