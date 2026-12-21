@@ -29,6 +29,8 @@ Thumbs.db
 *.cer
 *.jks
 *.keystore
+key.properties
+android/key.properties
 secrets.json
 google-services.json
 GoogleService-Info.plist
@@ -91,8 +93,13 @@ coverage/
 *.lcov
 .nyc_output/
 
+# Generated code (jalankan: dart run build_runner build --delete-conflicting-outputs)
+*.g.dart
+*.iml
+
 # Logs & Temporary files
 logs/
 *.log
 tmp/
 temp/
+

@@ -1,0 +1,435 @@
+name: Release (Android APK & iOS Unsigned IPA)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag rilis yang ingin diuji dry-run (contoh: v0.1.0-beta.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-release:
+    name: Verify Release Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      version_name: ${{ steps.meta.outputs.version_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      flutter_target: ${{ steps.meta.outputs.flutter_target }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validate Tag, pubspec.yaml, CHANGELOG.md & Branch Policy
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="$INPUT_TAG"
+          fi
+
+          echo "Validating release tag: $TAG"
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            echo "ERROR: Tag '$TAG' tidak sesuai format SemVer (contoh: v0.1.0-beta.1 atau v1.0.0)."
+            exit 1
+          fi
+
+          BASE_VERSION="${BASH_REMATCH[1]}"
+          PRERELEASE_SUFFIX="${BASH_REMATCH[2]}"
+          VERSION="${TAG#v}"
+
+          if [ -n "$PRERELEASE_SUFFIX" ]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          # Validasi kesesuaian base version & build number di pubspec.yaml (MAJOR.MINOR.PATCH+BUILD)
+          PUBSPEC_RAW=$(grep -E '^version:[[:space:]]*' pubspec.yaml | head -n 1 | awk '{print $2}')
+          PUBSPEC_BASE="${PUBSPEC_RAW%%+*}"
+          BUILD_NUMBER="${PUBSPEC_RAW#*+}"
+          if [ "$PUBSPEC_BASE" != "$BASE_VERSION" ]; then
+            echo "ERROR: Versi pubspec.yaml ($PUBSPEC_RAW) tidak cocok dengan base tag ($BASE_VERSION)."
+            exit 1
+          fi
+          if [ "$BUILD_NUMBER" = "$PUBSPEC_RAW" ] || ! [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "ERROR: pubspec.yaml ($PUBSPEC_RAW) wajib memiliki +BUILD bilangan bulat positif."
+            exit 1
+          fi
+
+          # Validasi entri di CHANGELOG.md
+          if ! grep -Fq "## [$VERSION]" CHANGELOG.md; then
+            echo "ERROR: Bagian '## [$VERSION]' belum ada di CHANGELOG.md."
+            exit 1
+          fi
+
+          # Tentukan entry point & tegakkan gerbang rilis stabil (tanpa akhiran pre-release)
+          if [ "$IS_PRERELEASE" = "false" ]; then
+            FLUTTER_TARGET="lib/main.dart"
+            if grep -q "TODO(A)" lib/main.dart; then
+              echo "ERROR: Tag produksi '$TAG' diblokir karena lib/main.dart masih memiliki TODO(A) integrasi backend."
+              exit 1
+            fi
+            if [ "${{ github.event_name }}" = "push" ]; then
+              git fetch origin main:refs/remotes/origin/main
+              if ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+                echo "ERROR: Tag produksi stabil '$TAG' wajib berasal dari commit di branch main."
+                exit 1
+              fi
+            fi
+          else
+            if grep -q "TODO(A)" lib/main.dart; then
+              FLUTTER_TARGET="lib/dev/main_fake.dart"
+            else
+              FLUTTER_TARGET="lib/main.dart"
+            fi
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "version_name=$BASE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "flutter_target=$FLUTTER_TARGET" >> "$GITHUB_OUTPUT"
+          echo "Gate passed: tag=$TAG version=$VERSION build=$BUILD_NUMBER prerelease=$IS_PRERELEASE target=$FLUTTER_TARGET"
+
+      - name: Verify Secret Leaks
+        run: |
+          LEAKED=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.(jks|keystore|pem|key)$|(^|/)key\.properties$|(^|/)google-services\.json$|(^|/)GoogleService-Info\.plist$' | grep -Ev '(^|/)\.env\.example$' || true)
+          if [ -n "$LEAKED" ]; then
+            echo "ERROR: Sensitive files tracked in git:"
+            echo "$LEAKED"
+            exit 1
+          fi
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Generate code (Drift)
+        run: dart run build_runner build
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+  build-android:
+    name: Build Android Release APK
+    needs: verify-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      signed_with_release_key: ${{ steps.signing.outputs.signed_with_release_key }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate code (Drift)
+        run: dart run build_runner build
+
+      - name: Configure Android Release Signing (if secrets provided)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          IS_PRERELEASE: ${{ needs.verify-release.outputs.is_prerelease }}
+          TAG: ${{ needs.verify-release.outputs.tag }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "ERROR: ANDROID_KEYSTORE_BASE64 disetel tetapi ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD kosong."
+              exit 1
+            fi
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "signed_with_release_key=true" >> "$GITHUB_OUTPUT"
+            echo "Android release signing configured from CI secrets."
+          elif [ "$IS_PRERELEASE" = "false" ]; then
+            echo "ERROR: Tag produksi stabil wajib menyediakan secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+            exit 1
+          else
+            echo "signed_with_release_key=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Android Release Keystore Missing::ANDROID_KEYSTORE_BASE64 tidak ditemukan di Repository Secrets untuk tag $TAG. APK akan memakai kunci debug sementara sehingga update in-place dari versi sebelumnya dapat gagal (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Pastikan 4 secret ANDROID_KEYSTORE_* dipasang di Repository Secrets (bukan Environment Secrets)."
+          fi
+
+      - name: Build Android APK (arm64-v8a)
+        env:
+          TAG: ${{ needs.verify-release.outputs.tag }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          BUILD_NUMBER: ${{ needs.verify-release.outputs.build_number }}
+          FLUTTER_TARGET: ${{ needs.verify-release.outputs.flutter_target }}
+          IS_PRERELEASE: ${{ needs.verify-release.outputs.is_prerelease }}
+        run: |
+          if [ "$IS_PRERELEASE" = "false" ]; then
+            export REQUIRE_RELEASE_SIGNING=true
+          fi
+          flutter build apk --release --target-platform android-arm64 -t "$FLUTTER_TARGET" \
+            --dart-define="APP_VERSION=$VERSION" \
+            --dart-define="APP_BUILD_NUMBER=$BUILD_NUMBER"
+          rm -f android/key.properties android/app/upload-keystore.jks
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/StokFlow-${TAG}-android-arm64.apk"
+          (cd dist && sha256sum "StokFlow-${TAG}-android-arm64.apk" > SHA256SUMS-android.txt)
+          ls -lh dist/
+
+      - name: Upload Android Release Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-android
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS Unsigned IPA
+    needs: verify-release
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Select Xcode 26+
+        run: |
+          XCODE_APP=$(python3 - <<'PY'
+          import glob, os, re
+
+          candidates = []
+          for path in glob.glob('/Applications/Xcode_*.app'):
+              real = os.path.realpath(path)
+              m = re.search(r'Xcode_(\d+)(?:\.(\d+))?(?:\.(\d+))?\.app$', os.path.basename(real))
+              if not m:
+                  continue
+              ver = tuple(int(g or 0) for g in m.groups())
+              if ver >= (26, 1, 1):
+                  candidates.append((ver, real))
+
+          v26 = [c for c in candidates if c[0][0] == 26]
+          chosen = max(v26) if v26 else (max(candidates) if candidates else None)
+          if chosen:
+              print(chosen[1])
+          PY
+          )
+          if [ -n "$XCODE_APP" ]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "ERROR: Xcode >= 26.1.1 not found in /Applications"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
+          xcodebuild -version
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate code (Drift)
+        run: dart run build_runner build
+
+      - name: Build & Package iOS Unsigned IPA
+        env:
+          TAG: ${{ needs.verify-release.outputs.tag }}
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          BUILD_NUMBER: ${{ needs.verify-release.outputs.build_number }}
+          FLUTTER_TARGET: ${{ needs.verify-release.outputs.flutter_target }}
+        run: |
+          flutter build ios --release --no-codesign -t "$FLUTTER_TARGET" \
+            --dart-define="APP_VERSION=$VERSION" \
+            --dart-define="APP_BUILD_NUMBER=$BUILD_NUMBER"
+          mkdir -p build/ios/ipa-unsigned/Payload dist
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa-unsigned/Payload/Runner.app
+          (cd build/ios/ipa-unsigned && zip -qr "$GITHUB_WORKSPACE/dist/StokFlow-${TAG}-ios-unsigned.ipa" Payload)
+          (cd dist && shasum -a 256 "StokFlow-${TAG}-ios-unsigned.ipa" > SHA256SUMS-ios.txt)
+          ls -lh dist/
+
+      - name: Upload iOS Release Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-ios
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - verify-release
+      - build-android
+      - build-ios
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Prepare Checksums, version.json & Release Notes
+        env:
+          VERSION: ${{ needs.verify-release.outputs.version }}
+          VERSION_NAME: ${{ needs.verify-release.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.verify-release.outputs.build_number }}
+          TAG: ${{ needs.verify-release.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.verify-release.outputs.is_prerelease }}
+          FLUTTER_TARGET: ${{ needs.verify-release.outputs.flutter_target }}
+          ANDROID_RELEASE_SIGNED: ${{ needs.build-android.outputs.signed_with_release_key }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          cat release-assets/SHA256SUMS-android.txt release-assets/SHA256SUMS-ios.txt > release-assets/SHA256SUMS.txt
+          rm -f release-assets/SHA256SUMS-android.txt release-assets/SHA256SUMS-ios.txt
+
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re
+
+          version = os.environ['VERSION']
+          version_name = os.environ['VERSION_NAME']
+          build_number = int(os.environ['BUILD_NUMBER'])
+          tag = os.environ['TAG']
+          prerelease = os.environ['IS_PRERELEASE'] == 'true'
+          target = os.environ['FLUTTER_TARGET']
+          repo = os.environ['GITHUB_REPOSITORY']
+          android_release_signed = os.environ.get('ANDROID_RELEASE_SIGNED') == 'true'
+
+          with open('CHANGELOG.md', encoding='utf-8') as f:
+              text = f.read()
+
+          pattern = re.compile(r'^## \[' + re.escape(version) + r'\][^\n]*\n(.*?)(?=^## \[|\Z)', re.M | re.S)
+          match = pattern.search(text)
+          body = match.group(1).strip() if match else f'Release {tag}.'
+
+          with open('release_notes.md', 'w', encoding='utf-8') as out:
+              out.write(body + '\n\n---\n')
+              out.write(f'- **Build Entry Point:** `{target}`\n')
+              out.write(f'- **Build Number:** `{build_number}`\n')
+              out.write(
+                  '- **Android Signing:** '
+                  + ('Release Keystore tetap (mendukung update in-place).\n' if android_release_signed else 'Debug fallback sementara (pasang Repository Secrets `ANDROID_KEYSTORE_*` untuk update in-place).\n')
+              )
+              out.write('- **Metadata Update:** `version.json` dilampirkan untuk pemeriksaan update tanpa rate limit GitHub API.\n')
+              out.write('- **Verifikasi Integritas:** bandingkan hash berkas menggunakan `SHA256SUMS.txt`.\n')
+
+          def asset_meta(filename):
+              path = os.path.join('release-assets', filename)
+              h = hashlib.sha256()
+              with open(path, 'rb') as f:
+                  for chunk in iter(lambda: f.read(65536), b''):
+                      h.update(chunk)
+              return {
+                  'file': filename,
+                  'download_url': f'https://github.com/{repo}/releases/download/{tag}/{filename}',
+                  'sha256': h.hexdigest(),
+                  'size_bytes': os.path.getsize(path),
+              }
+
+          apk_name = f'StokFlow-{tag}-android-arm64.apk'
+          ipa_name = f'StokFlow-{tag}-ios-unsigned.ipa'
+          android_meta = asset_meta(apk_name)
+          android_meta['signed_with_release_key'] = android_release_signed
+          ios_meta = asset_meta(ipa_name)
+          ios_meta['unsigned'] = True
+
+          manifest = {
+              'schema_version': 1,
+              'app_id': 'com.stokflow.stokflow',
+              'tag': tag,
+              'version': version,
+              'version_name': version_name,
+              'build_number': build_number,
+              'prerelease': prerelease,
+              'published_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+              'release_url': f'https://github.com/{repo}/releases/tag/{tag}',
+              'notes_markdown': body,
+              'android': android_meta,
+              'ios': ios_meta,
+          }
+
+          with open('release-assets/version.json', 'w', encoding='utf-8') as vf:
+              json.dump(manifest, vf, indent=2, ensure_ascii=False)
+              vf.write('\n')
+          PY
+          cat release-assets/version.json
+          cat release_notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify-release.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.verify-release.outputs.is_prerelease }}
+        run: |
+          RELEASE_ARGS=(
+            "$TAG"
+            "release-assets/StokFlow-${TAG}-android-arm64.apk"
+            "release-assets/StokFlow-${TAG}-ios-unsigned.ipa"
+            "release-assets/version.json"
+            "release-assets/SHA256SUMS.txt"
+            --title "StokFlow ${TAG}"
+            --notes-file release_notes.md
+          )
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            RELEASE_ARGS+=(--prerelease)
+          fi
+          gh release create "${RELEASE_ARGS[@]}"

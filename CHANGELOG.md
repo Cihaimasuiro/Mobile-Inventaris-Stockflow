@@ -1,0 +1,117 @@
+# Changelog
+
+Seluruh perubahan penting pada aplikasi **StokFlow — Mobile Inventaris UMKM** dicatat di dokumen ini.
+
+Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) dan penomoran versi mengikuti [Semantic Versioning 2.0.0](https://semver.org/) (lihat aturan lengkap di [docs/RELEASE_POLICY.md](docs/RELEASE_POLICY.md)).
+
+---
+
+## [Unreleased]
+
+### Planned (Menuju `v1.0.0`)
+- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis).
+- Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+
+---
+
+## [0.2.0] - 2026-12-21
+
+**Rilis Stabil Pertama** **StokFlow — Mobile Inventaris UMKM** (Build `4`, dipromosikan ke branch `main`), mencakup seluruh fitur **MVP Fase 1** dan **Fase 2 Offline-First** dengan penandatanganan rilis Android tetap (*permanent upload keystore*) untuk pembaruan in-place tanpa kehilangan data lokal.
+
+### Added
+- **Rilis Stabil & Kanal Pembaruan `Latest`:**
+  - Publikasi resmi non-prerelease pada GitHub Releases dengan `version.json` CDN (`/releases/latest/download/version.json`) aktif untuk fitur **Cek Pembaruan** di Layar Profil Bisnis.
+  - Penandatanganan rilis Android permanen (`stokflow-upload`, `REQUIRE_RELEASE_SIGNING=true`) di pipeline CI sehingga pembaruan APK berikutnya menimpa aplikasi lama tanpa *uninstall* dan menjaga data SQLite lokal tetap utuh.
+- **Cakupan Penuh MVP Fase 1 + Fase 2 Offline-First:**
+  - Autentikasi & isolasi multi-bisnis (`business_id`) terhubung penuh ke Stockflow REST API produksi (`RemoteAuthRepository`, `HttpSyncRemote`, auto-sync `connectivity_plus`, idempoten UUID, pagination `cursor`).
+  - Katalog produk offline-first (< 0,5 detik), pemindai barcode kamera (`mobile_scanner`), arsip lunak & aktifkan kembali (*unarchive*), kategori produk, serta filter **Semua / Tersedia / Habis** dan **Kategori**.
+  - Transaksi **Barang Masuk (`STOCK_IN`)** & **Barang Keluar (`STOCK_OUT`)** multi-item dengan proteksi anti-stok-minus atomik dan `unit_cost_snapshot` historis, plus pencarian & filter rentang tanggal di Riwayat.
+  - **Laporan & Nilai Aset (`/reports`)** (Total Nilai Modal Aset, Potensi Nilai Jual, Estimasi Margin, ringkasan per kategori) serta **Ekspor CSV** (RFC 4180 + UTF-8 BOM + proteksi formula injection OWASP CWE-1236) via Bagikan/Salin.
+  - **Logo Toko / Foto Profil & Edit Profil Toko:** Pemilik (`OWNER`) dapat memilih atau mengambil foto logo toko (galeri/kamera, kompresi native 512px, terisolasi lokal per `business_id`, tampil di Beranda & Profil Bisnis) serta mengubah nama toko, nama pemilik, jenis usaha, dan alamat toko (dengan migrasi skema Drift lokal `v1 → v3` teruji otomatis).
+  - **Proteksi Peran RBAC (`OWNER` vs `STAFF`)**, **Jejak Audit Aktivitas (`/audit-logs`)**, serta **Diagnostik Aplikasi** ter-sanitasi (`ErrorReporter`, zero token/PII).
+
+### Changed
+- **Gerbang Rilis Stabil CI (`.github/workflows/release.yml` & `docs/RELEASE_POLICY.md`):** setiap tag stabil tanpa akhiran `-alpha`/`-beta`/`-rc` (termasuk `v0.2.0` dan `v1.0.0+`) kini wajib berasal dari branch `main`, memakai keystore rilis tetap (`signed_with_release_key: true`), dan diterbitkan sebagai rilis **Latest** non-prerelease.
+
+### Known Limitations
+- Distribusi iOS pada rilis pilot ini masih berformat unsigned IPA (untuk Sideloadly/AltStore); sertifikat Apple Developer / TestFlight dijadwalkan untuk `v1.0.0`.
+- Fitur Fase 2 (kategori produk, jejak audit lokal, dan proteksi RBAC UI/lokal) berjalan 100% offline-first sambil tetap kompatibel penuh dengan endpoint backend produksi saat ini.
+
+---
+
+## [0.2.0-beta.1] - 2026-12-18
+
+Pra-rilis **MVP Fase 2 (Operasional Tim & Laporan) + Hardening RC** (Build `3`), memperluas StokFlow dengan valuasi aset, ekspor CSV, kategori & filter katalog, proteksi peran `STAFF`, jejak audit lokal, serta telemetry crash ter-sanitasi.
+
+### Added
+- **Ringkasan Aset & Ekspor Laporan CSV (`ReportsScreen` `/reports`, PRD Fase 2):**
+  - Valuasi aset reaktif dari database lokal SQLite: **Total Nilai Modal Aset (`Σ stok × cost_price`)**, **Potensi Nilai Jual**, **Estimasi Margin**, komposisi SKU (`Aktif`, `Total Unit`, `Tersedia`, `Habis`), serta **Ringkasan per Kategori**.
+  - Ekspor **Laporan Posisi Stok (.csv)** dan **Laporan Riwayat Transaksi (.csv)** (berdasarkan rentang `Semua`, `Hari Ini`, `7 Hari`, `30 Hari`, atau filter aktif di Layar Riwayat) menggunakan format RFC 4180 + UTF-8 BOM (kompatibel Excel Indonesia) dan proteksi *CSV Formula Injection* (OWASP CWE-1236), dengan dukungan **Bagikan File CSV** (`share_plus`) maupun **Salin CSV**.
+- **Kategori Produk & Filter Lanjutan Katalog (PRD Fase 2):**
+  - Migrasi skema Drift lokal `schemaVersion` **1 → 2** (`products.category` + indeks `ix_products_category`, serta tabel `audit_logs` + indeks `ix_audit_business_created`) teruji otomatis tanpa kehilangan data dari versi `v0.1.x`.
+  - Input kategori produk (teks bebas + pemilih saran kategori UMKM) pada Tambah/Detail Produk serta filter **Tersedia / Habis** dan **Kategori** di Beranda.
+- **Proteksi Peran Multi-User RBAC (`OWNER` vs `STAFF`, PRD Fase 2):**
+  - Persistensi `UserRole` (`OWNER`/`STAFF`/`SUPER_ADMIN`) pada `AuthSession`, `SecureSessionStore`, dan `RemoteAuthRepository`.
+  - Penegakan RBAC berlapis (Repository `ForbiddenException` + UI): peran `STAFF` tetap dapat memindai barcode dan mencatat transaksi `STOCK_IN`/`STOCK_OUT`, tetapi tidak pernah melihat `cost_price` (HPP), `unit_cost_snapshot`, nilai modal aset, ekspor laporan, maupun tombol ubah/arsip produk.
+- **Jejak Audit Aktivitas (`audit_logs` & `AuditLogScreen` `/audit-logs`, PRD Fase 2):**
+  - Pencatatan atomik terisolasi per `business_id` pada setiap tambah/ubah/arsip/aktifkan produk, transaksi stok masuk/keluar, dan ekspor laporan CSV, dengan filter kategori aktivitas khusus Pemilik.
+- **Telemetry Crash & Diagnostik Ter-sanitasi (`ErrorReporter`, persiapan RC):**
+  - Penangkap global error Flutter/Platform/Sync dengan sanitasi ketat (zero JWT, Bearer token, password, email, dan nomor HP), ring buffer diagnostik lokal, serta dialog **Diagnostik Aplikasi** di Profil Bisnis untuk keperluan UAT.
+- **Stress-Test Offline-First & Migrasi Skema Otomatis:**
+  - Uji otomatis 60 transaksi offline beruntun + penolakan stok minus atomik + imutabilitas `unit_cost_snapshot` + restart file SQLite + pemulihan jaringan putus-nyambung idempoten UUID, serta uji migrasi file SQLite v1 → v2.
+
+### Changed
+- **Guardrail Release Signing CI (`.github/workflows/release.yml`):** menampilkan peringatan eksplisit (`::warning::`), status penandatanganan di `release_notes.md`, serta flag `android.signed_with_release_key` di `version.json` ketika pre-release dibangun tanpa Repository Secrets `ANDROID_KEYSTORE_*`.
+- **Gerak & Interaksi UI Native (`motion.dart`):** perbaikan routing tombol `Kembali ke Riwayat`, `useRootNavigator: true` pada bottom sheet filter tanggal, serta mikro-animasi native yang menghormati `disableAnimationsOf(context)`.
+
+### Known Limitations
+- Endpoint backend produksi saat ini belum menyediakan rute CRUD staf (`/api/staff`), sinkronisasi `category`, `/api/audit-logs`, maupun edit profil bisnis; seluruh fitur baru berjalan 100% offline-first dan tetap kompatibel penuh dengan sinkronisasi backend produksi saat ini.
+
+---
+
+## [0.1.0-beta.2] - 2026-12-17
+
+Pra-rilis **Operational Polish & Backend Sync Alignment** (Build `2`), menyelaraskan aplikasi dengan pembaruan backend produksi 5/5 audit.
+
+### Added
+- **Aktifkan Kembali Produk (*Unarchive*):** produk berstatus `ARCHIVED` kini dapat dipulihkan kembali ke `ACTIVE` dari Layar Detail Produk dengan konfirmasi serta validasi keunikan barcode aktif (`DriftProductRepository` & `InMemoryProductRepository`).
+- **Pencarian & Filter Tanggal di Riwayat:** kolom pencarian instan (nomor transaksi, nama/barcode produk, catatan) serta pemilih rentang tanggal (`Hari Ini`, `7 Hari`, `30 Hari`, atau rentang kustom) pada Layar 06 Riwayat.
+- **Pemeriksa Pembaruan Aplikasi (`version.json`):** bagian **Aplikasi** di Layar Profil Bisnis menampilkan versi/build aktif serta tombol **Cek Pembaruan** yang membaca `version.json` dari CDN GitHub Releases (tanpa *rate limit* API) dan menyediakan salin tautan unduhan HTTPS aman.
+
+### Changed
+- **Pagination `/api/sync/pull`:** [HttpSyncRemote](lib/data/datasources/remote/http_sync_remote.dart) kini membaca kunci `cursor` dari backend terbaru dan mengirim batas halaman eksplisit `limit=200`.
+- **Pipeline Rilis:** `.github/workflows/release.yml` otomatis menyuntikkan `--dart-define=APP_VERSION` dan `--dart-define=APP_BUILD_NUMBER` saat membangun APK Android & IPA iOS agar tampilan versi aplikasi selalu cocok dengan tag rilis.
+
+---
+
+## [0.1.0-beta.1] - 2026-12-17
+
+Pra-rilis **MVP Fase 1 (Production Backend Wired)** untuk pengujian perangkat fisik Android & iOS terhadap Stockflow REST API live.
+
+### Added
+- **Integrasi Backend Produksi Lengkap ([lib/main.dart](lib/main.dart)):**
+  - `RemoteAuthRepository` (`/api/auth/login`, `/api/auth/register`, `/api/auth/logout`) dengan persistensi JWT aman (`flutter_secure_storage`) dan cache profil bisnis offline di Drift SQLite.
+  - `HttpSyncRemote` (`/api/sync/push`, `PUT /api/products/{id}`, `/api/sync/pull`) terverifikasi langsung terhadap live backend Neon PostgreSQL — termasuk proteksi agar edit produk existing tidak menimpa stok server menjadi `0` dan parsing respons Prisma `camelCase` + `Decimal` string.
+  - Trigger sinkronisasi otomatis saat jaringan pulih (`connectivity_plus`) + global error boundary aman tanpa membocorkan token/PII.
+- **Konfigurasi Release Signing Android:**
+  - [android/app/build.gradle.kts](android/app/build.gradle.kts) mendukung `android/key.properties` dan flag `-PrequireReleaseSigning=true` untuk CI produksi (dengan fallback debug untuk beta lokal).
+- **Layar 01–08 & Profil Bisnis lengkap** dengan arsitektur offline-first dan bahasa Indonesia operasional UMKM:
+  - Autentikasi Pemilik (`OWNER`): Login, Registrasi (dengan pemilih jenis usaha), dan Logout dengan peringatan data belum tersinkron (`PENDING`).
+  - Beranda & Katalog Produk: pencarian lokal instan (nama/SKU/barcode), filter produk arsip, dan tombol aksi cepat Barang Masuk / Barang Keluar / Tambah Produk.
+  - Manajemen Produk: tambah, lihat detail, edit, dan arsip lunak (`ARCHIVED`, tanpa hard delete).
+  - Pemindai Barcode Kamera (`mobile_scanner`) dengan kontrol flash, penanganan izin kamera, dan fallback input manual.
+  - Keranjang Transaksi (`STOCK_IN` & `STOCK_OUT`): multi-item dalam satu nomor transaksi (`[BUSINESS_CODE]-[TAHUN]-[NOMOR_URUT]`), validasi anti-stok-minus, dan `unit_cost_snapshot`.
+  - Riwayat Transaksi & Detail Struk: pengelompokan tanggal (`HARI INI` / `KEMARIN`), filter jenis transaksi, paginasi, dan tombol coba ulang sinkronisasi.
+  - Profil Bisnis: informasi toko, status sinkronisasi lokal, dan manajemen sesi akun.
+- **Branding & UI Tema Gojek Green:**
+  - Logo resmi StokFlow pada UI, Android adaptive icon & splash screen, serta iOS AppIcon & LaunchScreen.
+  - Desain ulang penuh 9 layar dengan tata letak ringkas, kontras tinggi, bebas elemen dekoratif berlebih, dan lolos uji layar kecil `320x568`.
+- **Quality Gate & CI/CD Multi-Platform:**
+  - 339+ automated tests (unit, widget, contract, Drift SQLite + UI integration, E2E Layar 01–08, remote auth & sync adapter tests).
+  - Workflow CI Ubuntu (`Analyze & Test`), build iOS macOS Xcode 26+ (`Build iOS Unsigned IPA`), dan otomatisasi rilis bertag (`release.yml`).
+
+### Security
+- Pengamanan manifest Android/iOS (`usesCleartextTraffic=false`, deskripsi izin kamera), penyimpanan sesi lewat `flutter_secure_storage`, validasi HTTPS pada `AppConfig`, dan pemindaian otomatis kebocoran file rahasia di CI.
+
+### Known Limitations
+- Artefak pre-release `v0.1.0-beta.1` masih menggunakan debug signing untuk APK Android (kecuali `ANDROID_KEYSTORE_*` secrets disetel) dan unsigned IPA untuk iOS (pemasangan iPhone via Sideloadly / AltServer).
