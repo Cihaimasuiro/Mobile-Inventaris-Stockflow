@@ -15,6 +15,9 @@ typedef PullApplyResult = ({int skippedProducts, int skippedTransactions});
 
 /// Aturan merge hasil pull (KONTRAK BERSAMA v1, bagian 7.2). Server adalah otoritas untuk data
 /// yang sudah SYNCED; perubahan lokal yang belum terkirim tidak pernah ditimpa.
+///
+/// Baris yang tidak berubah tidak ditulis. Pull selalu mengulang jendela overlap, dan setiap tulisan
+/// membangunkan pemantau antrean (`SyncDao.watchUnsynced`) yang lalu memicu siklus sync berikutnya.
 @DriftAccessor(tables: [Products, StockTransactions, StockTransactionItems])
 class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixin {
   PullMergeDao(super.attachedDatabase);
@@ -95,22 +98,22 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
           ),
         );
       } else if (existing.syncStatus == SyncStatus.synced) {
-        await scope.write(
-          ProductsCompanion(
-            skuBarcode: Value(p.skuBarcode),
-            name: Value(p.name),
-            // Pertahankan kategori lokal bila backend belum mengirim kolom category.
-            category: p.category != null ? Value(p.category) : const Value.absent(),
-            unit: Value(p.unit),
-            costPrice: Value(p.costPrice),
-            sellingPrice: Value(p.sellingPrice),
-            status: Value(p.status),
-            updatedAt: Value(p.updatedAt.toUtc()),
-            syncErrorCode: const Value(null),
-            lastSyncedAt: Value(atUtc),
-          ),
+        final master = ProductsCompanion(
+          skuBarcode: Value(p.skuBarcode),
+          name: Value(p.name),
+          // Pertahankan kategori lokal bila backend belum mengirim kolom category.
+          category: p.category != null ? Value(p.category) : const Value.absent(),
+          unit: Value(p.unit),
+          costPrice: Value(p.costPrice),
+          sellingPrice: Value(p.sellingPrice),
+          status: Value(p.status),
+          updatedAt: Value(p.updatedAt.toUtc()),
+          syncErrorCode: const Value(null),
         );
-      } else {
+        if (existing.lastSyncedAt == null || existing.copyWithCompanion(master) != existing) {
+          await scope.write(master.copyWith(lastSyncedAt: Value(atUtc)));
+        }
+      } else if (existing.lastSyncedAt == null) {
         // Server mengenal produk ini, tapi perubahan master lokal belum terkirim.
         await scope.write(ProductsCompanion(lastSyncedAt: Value(atUtc)));
       }
@@ -121,9 +124,10 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
   Future<void> _reconcileProductStocks(String businessId, Map<String, int> serverStocks) async {
     for (final entry in serverStocks.entries) {
       final stock = math.max(0, entry.value + await db.syncDao.pendingDelta(businessId, entry.key));
-      await (update(products)..where((r) => r.businessId.equals(businessId) & r.id.equals(entry.key))).write(
-        ProductsCompanion(currentStock: Value(stock)),
-      );
+      await (update(products)..where(
+            (r) => r.businessId.equals(businessId) & r.id.equals(entry.key) & r.currentStock.equals(stock).not(),
+          ))
+          .write(ProductsCompanion(currentStock: Value(stock)));
     }
   }
 
@@ -140,13 +144,16 @@ class PullMergeDao extends DatabaseAccessor<AppDatabase> with _$PullMergeDaoMixi
         continue;
       }
       if (existing != null) {
-        await (update(stockTransactions)..where((r) => r.businessId.equals(businessId) & r.id.equals(t.id))).write(
-          StockTransactionsCompanion(
-            transactionNumber: Value(t.number),
-            syncStatus: const Value(SyncStatus.synced),
-            syncErrorCode: const Value(null),
-          ),
+        final confirmed = StockTransactionsCompanion(
+          transactionNumber: Value(t.number),
+          syncStatus: const Value(SyncStatus.synced),
+          syncErrorCode: const Value(null),
         );
+        if (existing.copyWithCompanion(confirmed) != existing) {
+          await (update(
+            stockTransactions,
+          )..where((r) => r.businessId.equals(businessId) & r.id.equals(t.id))).write(confirmed);
+        }
         continue;
       }
       if (!await _allProductsKnown(businessId, t.items)) {
