@@ -9,14 +9,16 @@ import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 
 /// Hasil satu siklus. `offline` = jaringan gagal (baris tetap PENDING, coba lagi dengan backoff);
-/// `issue` = butuh tindakan pengguna (login ulang / bisnis nonaktif).
+/// `retryLater` = pull dijawab, tetapi tidak ada unggahan yang diterima karena HTTP 500 (bukan
+/// offline; coba lagi dengan backoff); `issue` = butuh tindakan pengguna (login ulang / bisnis nonaktif).
 class SyncOutcome {
-  const SyncOutcome({this.issue, this.offline = false});
+  const SyncOutcome({this.issue, this.offline = false, this.retryLater = false});
 
   final SyncIssue? issue;
   final bool offline;
+  final bool retryLater;
 
-  bool get ok => issue == null && !offline;
+  bool get ok => issue == null && !offline && !retryLater;
 }
 
 /// Satu siklus sinkronisasi untuk satu bisnis: push produk, push transaksi, lalu pull.
@@ -49,8 +51,8 @@ class SyncEngine {
   final Duration pullOverlap;
   final int maxPullPages;
 
-  /// Setelah [maxConsecutiveServerErrors] kali berturut-turut gagal HTTP 5xx pada item yang sama,
-  /// item dikarantina ke status `FAILED` (`SERVER_ERROR`) agar tidak memblokir antrean di belakangnya.
+  /// Jumlah hitungan HTTP 500 sebelum item dikarantina ke `FAILED` (`SERVER_ERROR`). Satu hitungan =
+  /// satu siklus yang membuktikan itemnya bermasalah (lihat [_settleServerErrors]).
   final int maxConsecutiveServerErrors;
   final Map<String, int> _serverErrorCounts = {};
 
@@ -58,10 +60,12 @@ class SyncEngine {
 
   Future<SyncOutcome> run() async {
     try {
-      await _pushProducts();
-      await _pushTransactions();
+      final cycle = _PushCycle();
+      await _pushProducts(cycle);
+      await _pushTransactions(cycle);
+      final stuck = await _settleServerErrors(cycle);
       await _pullAll();
-      return const SyncOutcome();
+      return SyncOutcome(retryLater: stuck && !cycle.accepted);
     } on UnauthorizedException catch (e, st) {
       _errorReporter?.record(source: ErrorSource.sync, error: e, stackTrace: st, context: 'sync_auth_required');
       return const SyncOutcome(issue: SyncIssue.authRequired);
@@ -77,7 +81,7 @@ class SyncEngine {
     }
   }
 
-  Future<void> _pushProducts() async {
+  Future<void> _pushProducts(_PushCycle cycle) async {
     final queue = _db.syncQueueDao;
     final attempted = <String>{};
     while (true) {
@@ -115,33 +119,41 @@ class SyncEngine {
       if (batch.isEmpty) return;
       attempted.addAll(batch.map((e) => e.$1.id));
 
-      Map<String, PushItemResult> results;
-      try {
-        results = {
-          for (final r in await _remote.pushProducts([for (final e in batch) e.$2])) r.id: r,
-        };
-      } on NetworkException catch (e, st) {
-        if (!e.isServerError) rethrow;
-        results = await _isolateProductServerErrors(batch, e, st);
-        if (results.isEmpty) rethrow;
-      }
+      final results = await _send(
+        batch,
+        idOf: (e) => e.$1.id,
+        push: (items) => _remote.pushProducts([for (final e in items) e.$2]),
+      );
 
       final now = clock.now().toUtc();
-      for (final (row, _) in batch) {
-        final result = results[row.id];
-        if (result == null) continue; // tidak di-ack server: tetap PENDING
-        _serverErrorCounts.remove('product:${row.id}');
+      final rowsById = {for (final (row, _) in batch) row.id: row};
+      // Diproses menurut urutan permintaan (lihat [_PushCycle]); yang tidak di-ack tetap PENDING.
+      for (final result in results.values) {
+        final row = rowsById[result.id];
+        if (row == null) continue;
+        final key = 'product:${row.id}';
+        if (result.isServerError) {
+          cycle.reject(
+            key,
+            () => queue.markProductFailed(_businessId, row.id, result.errorCode!, pushedUpdatedAt: row.updatedAt),
+          );
+          continue;
+        }
+        _serverErrorCounts.remove(key);
         if (result.isOk) {
+          cycle.accept();
           await queue.markProductSynced(_businessId, row.id, now, pushedUpdatedAt: row.updatedAt);
         } else {
           await queue.markProductFailed(_businessId, row.id, result.errorCode!, pushedUpdatedAt: row.updatedAt);
         }
       }
+      // Seluruh batch ditolak: jangan banjiri server dengan batch berikutnya, lanjutkan tahap lain.
+      if (_allServerErrors(results)) return;
     }
   }
 
-  /// Memverifikasi server & database sedang sehat sebelum mengisolasi atau mengkarantina item HTTP 500.
-  /// Error 401/403 tetap diteruskan agar status sesi/bisnis ditangani [run].
+  /// Server masih melayani pull? Dicek sebelum mengirim ulang satu per satu, agar saat outage total
+  /// tidak ada permintaan tambahan. Error 401/403 tetap diteruskan agar ditangani [run].
   Future<bool> _isServerHealthy() async {
     try {
       await _remote.pull(since: clock.now().toUtc());
@@ -151,57 +163,66 @@ class SyncEngine {
     }
   }
 
-  void _recordIsolatedServerError({
-    required String key,
-    required String id,
-    required NetworkException error,
-    required StackTrace stackTrace,
-    required Map<String, PushItemResult> resolved,
-  }) {
-    final count = (_serverErrorCounts[key] ?? 0) + 1;
-    if (count >= maxConsecutiveServerErrors) {
-      _serverErrorCounts.remove(key);
-      _errorReporter?.record(source: ErrorSource.sync, error: error, stackTrace: stackTrace, context: 'sync_5xx_$key');
-      resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
-    } else {
-      _serverErrorCounts[key] = count;
+  /// Kirim satu batch. Jika dibalas HTTP 500 padahal pull masih dilayani, kirim satu per satu;
+  /// item yang tetap 500 dikembalikan sebagai [PushItemResult.serverError].
+  Future<Map<String, PushItemResult>> _send<T>(
+    List<T> batch, {
+    required String Function(T) idOf,
+    required Future<List<PushItemResult>> Function(List<T>) push,
+  }) async {
+    try {
+      return {for (final r in await push(batch)) r.id: r};
+    } on NetworkException catch (e) {
+      if (!e.isServerError || !await _isServerHealthy()) rethrow;
     }
-  }
 
-  Future<Map<String, PushItemResult>> _isolateProductServerErrors(
-    List<(ProductRow, ProductPush)> batch,
-    NetworkException error,
-    StackTrace stackTrace,
-  ) async {
-    if (!await _isServerHealthy()) return const {};
-
-    final resolved = <String, PushItemResult>{};
-    final failedIds = <String>[];
-    if (batch.length > 1) {
-      for (final (row, push) in batch) {
-        try {
-          for (final r in await _remote.pushProducts([push])) {
-            resolved[r.id] = r;
-          }
-        } on NetworkException catch (inner) {
-          if (!inner.isServerError) rethrow;
-          failedIds.add(row.id);
+    // Permintaan yang gagal tadi hanya berisi item ini: tidak perlu dikirim ulang.
+    if (batch.length == 1) {
+      final id = idOf(batch.single);
+      return {id: PushItemResult.serverError(id)};
+    }
+    final results = <String, PushItemResult>{};
+    for (final item in batch) {
+      try {
+        for (final r in await push([item])) {
+          results[r.id] = r;
         }
+      } on NetworkException catch (e) {
+        if (!e.isServerError) rethrow;
+        results[idOf(item)] = PushItemResult.serverError(idOf(item));
       }
-      // Semua item dalam batch multi-item gagal HTTP 500 -> indikasi outage tulis di server,
-      // jangan karantina data sehat; biarkan PENDING agar terunggah otomatis saat pulih.
-      if (resolved.isEmpty) return const {};
-    } else {
-      failedIds.add(batch.single.$1.id);
     }
-
-    for (final id in failedIds) {
-      _recordIsolatedServerError(key: 'product:$id', id: id, error: error, stackTrace: stackTrace, resolved: resolved);
-    }
-    return resolved;
+    return results;
   }
 
-  Future<void> _pushTransactions() async {
+  bool _allServerErrors(Map<String, PushItemResult> results) =>
+      results.isNotEmpty && results.values.every((r) => r.isServerError);
+
+  /// Hitung item yang dijawab 500. Hanya item yang pada siklus yang sama DISUSUL unggahan yang
+  /// diterima yang dihitung: tanpa bukti itu, item rusak tidak bisa dibedakan dari server yang
+  /// menolak semua tulisan (pull bisa tetap jalan). Mengembalikan `true` jika masih ada item PENDING.
+  Future<bool> _settleServerErrors(_PushCycle cycle) async {
+    var stuck = cycle.unproven.isNotEmpty;
+    for (final MapEntry(:key, value: markFailed) in cycle.proven.entries) {
+      final count = (_serverErrorCounts[key] ?? 0) + 1;
+      if (count < maxConsecutiveServerErrors) {
+        _serverErrorCounts[key] = count;
+        stuck = true;
+        continue;
+      }
+      _serverErrorCounts.remove(key);
+      _errorReporter?.record(
+        source: ErrorSource.sync,
+        error: const NetworkException('Server sedang bermasalah. Coba lagi nanti.', true),
+        stackTrace: StackTrace.current,
+        context: 'sync_5xx_$key',
+      );
+      await markFailed();
+    }
+    return stuck;
+  }
+
+  Future<void> _pushTransactions(_PushCycle cycle) async {
     final queue = _db.syncQueueDao;
     final attempted = <String>{};
     while (true) {
@@ -237,60 +258,28 @@ class SyncEngine {
             ],
           ),
       ];
-      Map<String, PushItemResult> results;
-      try {
-        results = {for (final r in await _remote.pushTransactions(payload)) r.id: r};
-      } on NetworkException catch (e, st) {
-        if (!e.isServerError) rethrow;
-        results = await _isolateTransactionServerErrors(payload, e, st);
-        if (results.isEmpty) rethrow;
-      }
+      final results = await _send(payload, idOf: (t) => t.id, push: _remote.pushTransactions);
 
-      for (final v in views) {
-        final result = results[v.header.id];
-        if (result == null) continue;
-        _serverErrorCounts.remove('tx:${v.header.id}');
+      final viewsById = {for (final v in views) v.header.id: v};
+      for (final result in results.values) {
+        final v = viewsById[result.id];
+        if (v == null) continue;
+        final key = 'tx:${v.header.id}';
+        if (result.isServerError) {
+          cycle.reject(key, () => queue.markTransactionFailed(_businessId, v.header.id, result.errorCode!));
+          continue;
+        }
+        _serverErrorCounts.remove(key);
         if (result.isOk) {
+          cycle.accept();
           final changed = result.serverNumber != null && result.serverNumber != v.header.transactionNumber;
           await queue.markTransactionSynced(_businessId, v.header.id, number: changed ? result.serverNumber : null);
         } else {
           await queue.markTransactionFailed(_businessId, v.header.id, result.errorCode!);
         }
       }
+      if (_allServerErrors(results)) return;
     }
-  }
-
-  Future<Map<String, PushItemResult>> _isolateTransactionServerErrors(
-    List<TransactionPush> payload,
-    NetworkException error,
-    StackTrace stackTrace,
-  ) async {
-    if (!await _isServerHealthy()) return const {};
-
-    final resolved = <String, PushItemResult>{};
-    final failedIds = <String>[];
-    if (payload.length > 1) {
-      for (final tx in payload) {
-        try {
-          for (final r in await _remote.pushTransactions([tx])) {
-            resolved[r.id] = r;
-          }
-        } on NetworkException catch (inner) {
-          if (!inner.isServerError) rethrow;
-          failedIds.add(tx.id);
-        }
-      }
-      // Semua transaksi dalam batch multi-item gagal HTTP 500 -> indikasi outage tulis di server,
-      // biarkan seluruh transaksi tetap PENDING.
-      if (resolved.isEmpty) return const {};
-    } else {
-      failedIds.add(payload.single.id);
-    }
-
-    for (final id in failedIds) {
-      _recordIsolatedServerError(key: 'tx:$id', id: id, error: error, stackTrace: stackTrace, resolved: resolved);
-    }
-    return resolved;
   }
 
   Future<void> _pullAll() async {
@@ -329,5 +318,26 @@ class SyncEngine {
     if (completedAllPages && merged.skippedTransactions == 0 && firstServerTime != null) {
       await queue.saveLastPull(_businessId, firstServerTime, clock.now().toUtc());
     }
+  }
+}
+
+/// Catatan satu siklus push, untuk memutuskan apakah HTTP 500 memang salah itemnya. Nilai map
+/// adalah aksi untuk menandai item itu FAILED.
+class _PushCycle {
+  /// Server menerima minimal satu item pada siklus ini.
+  bool accepted = false;
+
+  /// Dijawab 500 dan belum disusul unggahan yang diterima.
+  final Map<String, Future<void> Function()> unproven = {};
+
+  /// Dijawab 500 lalu disusul unggahan yang diterima.
+  final Map<String, Future<void> Function()> proven = {};
+
+  void reject(String key, Future<void> Function() markFailed) => unproven[key] = markFailed;
+
+  void accept() {
+    accepted = true;
+    proven.addAll(unproven);
+    unproven.clear();
   }
 }
