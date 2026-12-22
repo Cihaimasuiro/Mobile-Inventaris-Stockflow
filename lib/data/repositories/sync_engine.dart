@@ -25,6 +25,7 @@ class SyncOutcome {
 /// Aturan: KONTRAK BERSAMA v1, bagian 7.
 ///
 /// - Produk dikirim dulu; transaksi hanya jika semua produknya sudah dikenal server.
+/// - Penolakan STOCK_OUT belum final selama STOCK_IN yang lebih dulu belum diterima server: tetap PENDING.
 /// - Penolakan server menjadi FAILED (tidak dikirim ulang otomatis); jaringan putus membiarkan PENDING.
 /// - Kursor pull disimpan hanya setelah SEMUA halaman berhasil diproses.
 class SyncEngine {
@@ -84,14 +85,16 @@ class SyncEngine {
   Future<void> _pushProducts(_PushCycle cycle) async {
     final queue = _db.syncQueueDao;
     final attempted = <String>{};
+    var probing = false;
     while (true) {
       // Baca pendingProducts dan hitung pendingDelta dalam satu transaksi DB atomik agar
       // transaksi stok lokal yang terjadi bersamaan tidak mengkorupsi initialStock.
       final batch = await _db.transaction(() async {
+        // Jendela diperlebar sebanyak yang sudah dicoba: yang ditolak tetap PENDING.
         final rows = (await queue.pendingProducts(
           _businessId,
-          limit: productBatchSize,
-        )).where((r) => !attempted.contains(r.id)).toList();
+          limit: attempted.length + productBatchSize,
+        )).where((r) => !attempted.contains(r.id)).take(probing ? 1 : productBatchSize).toList();
         final items = <(ProductRow, ProductPush)>[];
         for (final r in rows) {
           final initialStock = r.lastSyncedAt == null
@@ -147,8 +150,12 @@ class SyncEngine {
           await queue.markProductFailed(_businessId, row.id, result.errorCode!, pushedUpdatedAt: row.updatedAt);
         }
       }
-      // Seluruh batch ditolak: jangan banjiri server dengan batch berikutnya, lanjutkan tahap lain.
-      if (_allServerErrors(results)) return;
+      // Satu batch ditolak seluruhnya: coba satu item berikutnya saja, agar record rusak di depan
+      // antrean tidak menahan yang di belakangnya. Percobaan itu ditolak juga: servernya yang
+      // bermasalah, jangan banjiri.
+      final rejected = _allServerErrors(results);
+      if (rejected && probing) return;
+      probing = rejected;
     }
   }
 
@@ -225,11 +232,13 @@ class SyncEngine {
   Future<void> _pushTransactions(_PushCycle cycle) async {
     final queue = _db.syncQueueDao;
     final attempted = <String>{};
+    var probing = false;
     while (true) {
+      // Jendela diperlebar sebanyak yang sudah dicoba: yang ditolak tetap PENDING.
       final ids = (await queue.eligibleTransactionIds(
         _businessId,
-        limit: transactionBatchSize,
-      )).where((id) => !attempted.contains(id)).toList();
+        limit: attempted.length + transactionBatchSize,
+      )).where((id) => !attempted.contains(id)).take(probing ? 1 : transactionBatchSize).toList();
       if (ids.isEmpty) return;
       attempted.addAll(ids);
 
@@ -270,6 +279,13 @@ class SyncEngine {
           continue;
         }
         _serverErrorCounts.remove(key);
+        // Stok server belum memuat STOCK_IN yang lebih dulu tetapi belum diterima, jadi penolakan
+        // penjualan ini belum final: biarkan PENDING. Kodenya tidak diperiksa (bisa berupa kalimat).
+        if (!result.isOk &&
+            v.header.type == TransactionType.stockOut &&
+            await queue.hasEarlierUnsentStockIn(_businessId, v.header.id)) {
+          continue;
+        }
         if (result.isOk) {
           cycle.accept();
           final changed = result.serverNumber != null && result.serverNumber != v.header.transactionNumber;
@@ -278,7 +294,9 @@ class SyncEngine {
           await queue.markTransactionFailed(_businessId, v.header.id, result.errorCode!);
         }
       }
-      if (_allServerErrors(results)) return;
+      final rejected = _allServerErrors(results);
+      if (rejected && probing) return;
+      probing = rejected;
     }
   }
 

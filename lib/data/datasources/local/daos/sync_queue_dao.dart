@@ -46,6 +46,26 @@ LIMIT ?
     return [for (final r in rows) r.read<String>('id')];
   }
 
+  /// `true` jika ada STOCK_IN yang dicatat sebelum transaksi [id], memuat salah satu produknya, dan
+  /// belum diterima server (PENDING, atau dikarantina karena HTTP 500): stok server belum memuatnya.
+  Future<bool> hasEarlierUnsentStockIn(String businessId, String id) async {
+    final row = await customSelect(
+      '''
+SELECT 1 FROM stock_transactions s
+JOIN stock_transaction_items si ON si.business_id = s.business_id AND si.transaction_id = s.id
+JOIN stock_transaction_items oi ON oi.business_id = si.business_id AND oi.product_id = si.product_id
+JOIN stock_transactions o ON o.business_id = oi.business_id AND o.id = oi.transaction_id
+WHERE s.business_id = ?1 AND s.id = ?2 AND o.type = 'STOCK_IN'
+  AND (o.sync_status = 'PENDING' OR (o.sync_status = 'FAILED' AND o.sync_error_code = 'SERVER_ERROR'))
+  AND (o.transaction_at, o.created_at, o.rowid) < (s.transaction_at, s.created_at, s.rowid)
+LIMIT 1
+''',
+      variables: [Variable.withString(businessId), Variable.withString(id)],
+      readsFrom: {stockTransactions, stockTransactionItems},
+    ).getSingleOrNull();
+    return row != null;
+  }
+
   /// Server menerima produk. `last_synced_at` selalu diisi (server kini mengenalnya); status baru
   /// menjadi SYNCED hanya jika baris tidak diedit lagi sejak dikirim ([pushedUpdatedAt]).
   Future<void> markProductSynced(String businessId, String id, DateTime at, {required DateTime pushedUpdatedAt}) =>
