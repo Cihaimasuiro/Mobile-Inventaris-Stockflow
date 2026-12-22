@@ -213,4 +213,5 @@ Lihat prosedur lengkap, *Pre-Launch Gate Checklist*, dan *Rollback Playbook* di 
 - [Mockup Visual High-Fidelity (PDF)](docs/Mockup%20Visual%20High-Fidelity%20StokFlow%20UMKM%20(MVP).pdf) — Referensi antarmuka layar aplikasi.
 - [Kebijakan & Mekanisme Rilis](docs/RELEASE_POLICY.md) — Standar SemVer 2.0.0, gerbang rilis, signing, rollout, dan rollback.
 - [Roadmap Rilis (`v0.1.0-beta.1` → `v1.0.0`)](docs/RELEASE_ROADMAP.md) — Peta evolusi fitur, exit criteria, dan strategi Website Admin.
+- [Dokumentasi & Laporan Unit Testing](docs/UNIT_TESTING_REPORT.md) — Hasil eksekusi 416 test, laporan coverage per layer (`91,1%`), inventaris 48 file test, dan panduan reproduksi.
 - [CHANGELOG.md](CHANGELOG.md) — Catatan perubahan per versi (Keep a Changelog 1.1.0).
