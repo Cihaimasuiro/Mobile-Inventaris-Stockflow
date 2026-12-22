@@ -71,10 +71,17 @@ class RemoteAuthRepository implements AuthRepository {
           ),
         );
       } else {
+        final hasLocalEdit = existingBiz.profileEditedAt != null;
+        final isOwner = stored.session.role != UserRole.staff;
         final hydrated = stored.session.copyWith(
-          businessName: existingBiz.name,
-          businessType: stored.session.businessType ?? existingBiz.businessType,
-          address: stored.session.address ?? existingBiz.address,
+          userName: (hasLocalEdit && isOwner && existingBiz.ownerName != null)
+              ? existingBiz.ownerName!
+              : stored.session.userName,
+          businessName: hasLocalEdit ? existingBiz.name : stored.session.businessName,
+          businessType: hasLocalEdit
+              ? existingBiz.businessType
+              : (stored.session.businessType ?? existingBiz.businessType),
+          address: hasLocalEdit ? existingBiz.address : (stored.session.address ?? existingBiz.address),
           logoPath: stored.session.logoPath ?? existingBiz.logoPath,
         );
         if (hydrated != stored.session) {
@@ -216,6 +223,7 @@ class RemoteAuthRepository implements AuthRepository {
       logoPath: nextLogoPath,
     );
 
+    final now = clock.now().toUtc();
     final existingBiz = await _db.businessDao.getById(updatedSession.businessId);
     await _db.businessDao.upsert(
       BusinessesCompanion.insert(
@@ -225,8 +233,13 @@ class RemoteAuthRepository implements AuthRepository {
         businessType: Value(updatedSession.businessType),
         address: Value(updatedSession.address),
         logoPath: Value(updatedSession.logoPath),
+        ownerName: Value(updatedSession.userName),
+        profileEditedAt: Value(now),
         status: existingBiz?.status ?? BusinessStatus.active,
-        updatedAt: clock.now().toUtc(),
+        deactivatedAt: Value(existingBiz?.deactivatedAt),
+        deactivatedBy: Value(existingBiz?.deactivatedBy),
+        deactivationReason: Value(existingBiz?.deactivationReason),
+        updatedAt: now,
       ),
     );
 
@@ -367,9 +380,22 @@ class RemoteAuthRepository implements AuthRepository {
     final businessStatus = BusinessStatus.fromWire(statusWire);
     final businessId = _requireString(business, 'id');
     final existingBiz = await _db.businessDao.getById(businessId);
-    final businessType =
-        _normalizeOptional(_readString(business, 'business_type', 'businessType')) ?? existingBiz?.businessType;
-    final address = _normalizeOptional(_readString(business, 'address')) ?? existingBiz?.address;
+    final hasLocalProfileEdit = existingBiz?.profileEditedAt != null;
+    final role = UserRole.fromWire(_readString(user, 'role'));
+    final serverUserName = _requireString(user, 'name');
+    final serverBusinessName = _requireString(business, 'name');
+    final serverBusinessType = _normalizeOptional(_readString(business, 'business_type', 'businessType'));
+    final serverAddress = _normalizeOptional(_readString(business, 'address'));
+
+    // Backend MVP belum punya endpoint edit profil toko; jangan timpa editan lokal saat login ulang.
+    final effectiveBusinessName = hasLocalProfileEdit ? existingBiz!.name : serverBusinessName;
+    final effectiveUserName = (hasLocalProfileEdit && role != UserRole.staff && existingBiz?.ownerName != null)
+        ? existingBiz!.ownerName!
+        : serverUserName;
+    final businessType = hasLocalProfileEdit
+        ? existingBiz!.businessType
+        : (serverBusinessType ?? existingBiz?.businessType);
+    final address = hasLocalProfileEdit ? existingBiz!.address : (serverAddress ?? existingBiz?.address);
     final logoPath = existingBiz?.logoPath;
 
     final identifier =
@@ -388,11 +414,11 @@ class RemoteAuthRepository implements AuthRepository {
 
     final session = AuthSession(
       userId: _requireString(user, 'id'),
-      userName: _requireString(user, 'name'),
+      userName: effectiveUserName,
       businessId: businessId,
       businessCode: _requireString(business, 'code'),
-      businessName: _requireString(business, 'name'),
-      role: UserRole.fromWire(_readString(user, 'role')),
+      businessName: effectiveBusinessName,
+      role: role,
       identifier: identifier,
       isVerified: isVerified,
       emailVerifiedAt: emailVerifiedAt,
@@ -411,7 +437,12 @@ class RemoteAuthRepository implements AuthRepository {
         businessType: Value(session.businessType),
         address: Value(session.address),
         logoPath: Value(session.logoPath),
+        ownerName: Value(existingBiz?.ownerName),
+        profileEditedAt: Value(existingBiz?.profileEditedAt),
         status: businessStatus,
+        deactivatedAt: Value(existingBiz?.deactivatedAt),
+        deactivatedBy: Value(existingBiz?.deactivatedBy),
+        deactivationReason: Value(existingBiz?.deactivationReason),
         updatedAt: clock.now().toUtc(),
       ),
     );

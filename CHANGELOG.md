@@ -9,6 +9,8 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 ## [Unreleased]
 
 ### Added
+- **Feature Flags Layar Tanpa Backend (`AppConfig.featureFlags`):** layar yang belum memiliki endpoint backend produksi (`Lupa kata sandi?`, `Kelola Staf & Akses`, `Konsol Super Admin`) kini disembunyikan secara default pada build produksi (`lib/main.dart`) dan dapat diaktifkan instan via `--dart-define` (`ENABLE_OTP_AUTH`, `ENABLE_STAFF_MANAGEMENT`, `ENABLE_SUPER_ADMIN`) begitu endpoint server aktif.
+- **Dukungan Android 32-bit (`armeabi-v7a`) & Coverage Gate CI:** pipeline rilis (`.github/workflows/release.yml`) kini membangun dan menandatangani APK **64-bit (`arm64-v8a`)** sekaligus **32-bit (`armeabi-v7a`)** untuk HP Android *entry-level*, dan CI (`.github/workflows/ci.yml`) menegakkan batas minimum *line coverage* `>= 80%`.
 - **Cetak Struk Thermal (58mm/80mm + ESC/POS) & Label Barcode Produk (Fase 3B):** generator pure-Dart ([thermal_print_generator.dart](lib/core/utils/thermal_print_generator.dart)) untuk cetak/bagikan struk transaksi thermal PDF 58mm/80mm & raw byte ESC/POS Bluetooth (patuh RBAC `can_view_cost_price`) dari Detail Transaksi, serta cetak stiker label barcode 50×30mm (EAN-13 & Code128) dari Detail Produk.
 - **Manajemen Supplier & Purchase Order (`/suppliers`, `/purchase-orders`, Fase 3B):** CRUD kontak pemasok (soft-archive) dan siklus Purchase Order (`DRAFT → ORDERED → RECEIVED/CANCELLED`) dengan aksi **Terima Barang** yang atomik menambah stok via transaksi `STOCK_IN` resmi (migrasi Drift v6).
 - **Pelacakan Batch & Kedaluwarsa FEFO (`/batches`, Fase 3B):** pencatatan kode batch & tanggal kedaluwarsa, urutan otomatis **FEFO** (*First-Expired, First-Out*), deduksi batch otomatis saat `STOCK_OUT`, filter Kedaluwarsa / Segera ≤30h / Aman, serta banner peringatan di **Laporan & Aset**.
@@ -21,7 +23,12 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - **Low Stock Alert & Batas Stok Minimum (Fase 3A):** kolom `min_stock` opsional pada Tambah/Detail Produk (migrasi Drift `v1 → v4`), chip filter **Menipis (N)** reaktif di Beranda, indikator `Min N` di katalog, dan banner peringatan cepat di **Laporan & Aset**.
 - **Stock Opname Terpandu (`/stock-opname`, Fase 3A):** hitung stok fisik (dukungan scan barcode & tombol cepat **Sesuai**), hitung selisih otomatis (`+`/`-`), lalu terapkan penyesuaian sebagai transaksi standar `STOCK_IN`/`STOCK_OUT` agar menjaga aturan anti-stok-minus, `unit_cost_snapshot`, dan sinkronisasi backend produksi.
 
-### Planned (Menuju `v1.0.0` & Fase 3B)
+### Fixed
+- **Preservasi Edit Profil Toko Saat Login Ulang (`v0.2.0` regression fix):** `RemoteAuthRepository` kini mempertahankan nama toko, nama pemilik, jenis usaha, alamat, dan logo toko yang diubah secara lokal (skema Drift `v7`: `businesses.owner_name`, `businesses.profile_edited_at`) saat pengguna keluar dan masuk kembali, tanpa menimpa nama pengguna `STAFF`.
+- **Isolasi Error HTTP 5xx pada Antrean Sinkronisasi (`HttpSyncRemote` & `SyncEngine`):** satu item bermasalah (*poison pill* HTTP 500) tidak lagi memblokir seluruh antrean di belakangnya; batch otomatis dipecah per item saat 5xx parsial dan item yang gagal 5xx 3 kali berturut-turut dikarantina ke `FAILED` (`SERVER_ERROR`) agar data sehat tetap tersinkron.
+- **Modularisasi `ProfileScreen` & Sinkronisasi Dokumentasi:** `profile_screen.dart` dipecah menjadi 3 modul terpisah (`profile_screen.dart`, `edit_profile_sheet.dart`, `profile_sections.dart`); `AGENTS.md`, `CLAUDE.md`, `README.md`, dan `docs/UNIT_TESTING_REPORT.md` diselaraskan dengan kode aktual serta tautan Swagger `/api-docs` yang aktif.
+
+### Planned (Menuju `v1.0.0` & Fase 4)
 - Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
 - Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
 - Cetak label/struk Bluetooth thermal, manajemen Supplier & PO, serta Batch/Expired Date (FEFO).

@@ -123,7 +123,7 @@ AppException mapHttpFailure({required int? statusCode, Object? data}) {
     case null || 408 || 429:
       return const NetworkException();
     case >= 500:
-      return const NetworkException();
+      return const NetworkException('Server sedang bermasalah. Coba lagi nanti.', true);
     default:
       return UnexpectedException(message ?? 'Terjadi kesalahan tak terduga.', 'status=$statusCode');
   }

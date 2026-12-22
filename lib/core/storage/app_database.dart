@@ -37,7 +37,8 @@ part 'app_database.g.dart';
 /// Database lokal offline-first (SQLite lewat Drift).
 /// v1: MVP Fase 1 | v2: `products.category` + `audit_logs` | v3: `businesses.logo_path`
 /// v4: `products.min_stock` + `staff_members` | v5: `categories` + `products.category_id` + `staff_members.can_view_cost_price`
-/// v6: `suppliers`, `purchase_orders`, `purchase_order_items`, `product_batches` (FEFO), `platform_accounts` + `businesses.deactivated_*`.
+/// v6: `suppliers`, `purchase_orders`, `purchase_order_items`, `product_batches` (FEFO), `platform_accounts` + `businesses.deactivated_*`
+/// v7: `businesses.owner_name` + `businesses.profile_edited_at` (preservasi edit profil lokal saat login ulang).
 @DriftDatabase(
   tables: [
     Businesses,
@@ -77,7 +78,7 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'stokflow'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -120,6 +121,10 @@ class AppDatabase extends _$AppDatabase {
         await migrator.createIndex(ixBatchesProductExpiry);
         await migrator.createTable(platformAccounts);
         await migrator.createIndex(ixPlatformAccountsBusiness);
+      }
+      if (from < 7) {
+        await migrator.addColumn(businesses, businesses.ownerName);
+        await migrator.addColumn(businesses, businesses.profileEditedAt);
       }
     },
     beforeOpen: (details) async {

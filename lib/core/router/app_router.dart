@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:stokflow/core/constants/app_config.dart';
 import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
@@ -56,15 +57,21 @@ abstract final class AppRoutes {
 }
 
 /// Auth & OTP guard (murni agar mudah dites): belum tahu sesi -> splash; belum login -> login
-/// (atau lupa sandi); login tapi belum verifikasi OTP -> `/verify-otp` (FR-25);
-/// sudah terverifikasi tapi di login/splash/verify-otp/forgot-password -> beranda.
-String? appRedirect({required AsyncValue<AuthSession?> session, required String location}) {
+/// (atau lupa sandi bila `flags.enableOtpAuth`); login tapi belum verifikasi OTP -> `/verify-otp` (FR-25);
+/// sudah terverifikasi tapi di login/splash/verify-otp/forgot-password -> beranda;
+/// rute yang belum didukung backend (`staff`, `admin`) dialihkan ke profil saat flag nonaktif.
+String? appRedirect({
+  required AsyncValue<AuthSession?> session,
+  required String location,
+  FeatureFlags flags = const FeatureFlags.allEnabled(),
+}) {
   if (session.isLoading && !session.hasValue) {
     return location == AppRoutes.splash ? null : AppRoutes.splash;
   }
   final current = session.value;
   if (current == null) {
-    if (location == AppRoutes.login || location == AppRoutes.forgotPassword) return null;
+    if (location == AppRoutes.login) return null;
+    if (location == AppRoutes.forgotPassword && flags.enableOtpAuth) return null;
     return AppRoutes.login;
   }
   if (!current.isVerified) {
@@ -76,6 +83,8 @@ String? appRedirect({required AsyncValue<AuthSession?> session, required String 
       location == AppRoutes.forgotPassword) {
     return AppRoutes.home;
   }
+  if (!flags.enableStaffManagement && location == AppRoutes.staff) return AppRoutes.profile;
+  if (!flags.enableSuperAdminConsole && location == AppRoutes.admin) return AppRoutes.profile;
   return null;
 }
 
@@ -88,7 +97,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     navigatorKey: rootKey,
     initialLocation: AppRoutes.home,
     refreshListenable: refresh,
-    redirect: (context, state) => appRedirect(session: ref.read(sessionProvider), location: state.matchedLocation),
+    redirect: (context, state) => appRedirect(
+      session: ref.read(sessionProvider),
+      location: state.matchedLocation,
+      flags: ref.read(featureFlagsProvider),
+    ),
     routes: [
       GoRoute(path: AppRoutes.splash, builder: (_, _) => const _Splash()),
       GoRoute(path: AppRoutes.login, builder: (_, _) => const AuthScreen()),

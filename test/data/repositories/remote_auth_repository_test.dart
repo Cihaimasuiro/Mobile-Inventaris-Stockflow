@@ -240,9 +240,14 @@ void main() {
         throwsA(isA<ValidationException>()),
       );
 
-      // Logout lalu login ulang -> logoPath lokal tetap dipertahankan di perangkat.
+      // Logout lalu login ulang -> seluruh edit profil lokal (nama toko, pemilik, jenis, alamat, logo)
+      // tetap bertahan walau server masih mengembalikan nilai lama (v0.2.0 regression fix).
       await repo.logout();
       final relogged = await repo.login(identifier: 'budi@toko.id', password: 'Password123!');
+      expect(relogged.businessName, 'Toko Maju Berkah');
+      expect(relogged.userName, 'Budi Pemilik');
+      expect(relogged.businessType, 'grosir');
+      expect(relogged.address, 'Jl. Sudirman No. 9');
       expect(relogged.logoPath, '/tmp/logo_b-1_123.jpg');
     },
   );

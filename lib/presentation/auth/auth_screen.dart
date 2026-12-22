@@ -244,7 +244,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                       ),
                     ),
-                    if (!register)
+                    if (!register && ref.watch(featureFlagsProvider).enableOtpAuth)
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(

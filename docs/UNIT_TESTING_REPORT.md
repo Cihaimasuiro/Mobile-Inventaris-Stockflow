@@ -1,6 +1,6 @@
 # Dokumentasi & Laporan Unit Testing — StokFlow UMKM
 
-Dokumen ini mendokumentasikan strategi pengujian, cakupan (*coverage*), inventaris lengkap 48 berkas pengujian, serta cara mereproduksi seluruh suite *unit*, *contract*, *integration*, *widget*, dan *E2E test* pada repositori **Mobile-Inventaris-Stockflow**.
+Dokumen ini mendokumentasikan strategi pengujian, cakupan (*coverage*), inventaris lengkap 50 berkas pengujian, serta cara mereproduksi seluruh suite *unit*, *contract*, *integration*, *widget*, dan *E2E test* pada repositori **Mobile-Inventaris-Stockflow**.
 
 ---
 
@@ -9,14 +9,13 @@ Dokumen ini mendokumentasikan strategi pengujian, cakupan (*coverage*), inventar
 | Parameter | Hasil Terverifikasi |
 |---|---|
 | **Tanggal Eksekusi** | `2026-12-22` |
-| **Branch & Commit** | `dev` @ `dc78a21` |
+| **Branch & Scope** | `dev` (Fase 1–3 Mobile + Audit Hardening + Drift v7) |
 | **SDK / Toolchain** | Flutter `3.50.0` (stable), Dart `^3.14.0` |
-| **Drift Codegen** | `dart run build_runner build` — lulus (`352` output) |
+| **Drift Codegen** | `dart run build_runner build` — lulus (`308` output, skema v7) |
 | **Static Analysis** | `flutter analyze` — **0 issues** |
-| **Total Test Cases** | **416 lulus, 0 gagal, 0 dilewati** (`48` berkas `*_test.dart`) |
-| **Durasi Eksekusi** | `1 menit 39 detik` (dengan `--coverage`) |
-| **Line Coverage (Total `lib/` non-generated)** | **`91,1%`** (`6.846 / 7.515` baris) |
-| **Line Coverage (Non-tabel deklaratif Drift)** | **`92,2%`** (`6.846 / 7.428` baris) |
+| **Total Test Cases** | **428 lulus, 0 gagal, 0 dilewati** (`50` berkas `*_test.dart`) |
+| **Line Coverage (Total `lib/` non-generated)** | **`86,9%`** (`8.402 / 9.671` baris — wajib `>= 80%` di CI) |
+| **Line Coverage (Non-tabel deklaratif Drift)** | **`88,2%`** (`8.402 / 9.522` baris) |
 
 ---
 
@@ -26,12 +25,12 @@ Data diambil langsung dari `coverage/lcov.info` hasil perintah `flutter test --c
 
 | Layer | Baris Teruji (*Hit*) | Total Baris | Persentase Coverage |
 |---|---:|---:|---:|
-| **`lib/data/`** *(repository, DAO, remote, mapper)* | `1.383` | `1.453` | **95,2%** |
-| **`lib/core/`** *(network, storage, router, utils, update, error)* | `857` | `907` | **94,5%** |
-| **`lib/domain/`** *(entities, validation)* | `210` | `227` | **92,5%** |
-| **`lib/presentation/`** *(seluruh layar, widget, flow)* | `4.391` | `4.836` | **90,8%** |
-| **Total Non-Tabel Deklaratif** | **`6.846`** | **`7.428`** | **`92,2%`** |
-| **Total Seluruh `lib/` Non-Generated** *(termasuk definisi tabel Drift)* | **`6.846`** | **`7.515`** | **`91,1%`** |
+| **`lib/core/`** *(network, storage, router, utils, thermal print, update, error)* | `1.053` | `1.132` | **93,0%** |
+| **`lib/presentation/`** *(seluruh layar Fase 1–3, widget, flow)* | `5.214` | `5.855` | **89,1%** |
+| **`lib/domain/`** *(entities, validation)* | `264` | `297` | **88,9%** |
+| **`lib/data/`** *(repository, DAO, remote, mapper, tabel Drift)* | `1.866` | `2.382` | **78,3%** |
+| **Total Non-Tabel Deklaratif** | **`8.402`** | **`9.522`** | **`88,2%`** |
+| **Total Seluruh `lib/` Non-Generated** *(termasuk 149 baris tabel Drift)* | **`8.402`** | **`9.671`** | **`86,9%`** |
 
 > **Catatan Teknis (`0%` pada `lib/data/datasources/local/tables/*.dart`):**
 > Kedelapan file definisi tabel Drift (`products.dart`, `stock_transactions.dart`, `stock_transaction_items.dart`, `businesses.dart`, `categories.dart`, `staff_members.dart`, `audit_logs.dart`, `sync_states.dart`, total `87` baris) bersifat deklaratif untuk *code generation* `drift_dev` saat kompilasi dan tidak dipanggil langsung di runtime (kode runtime yang dieksekusi berada di `app_database.g.dart`).
@@ -50,12 +49,13 @@ Data diambil langsung dari `coverage/lcov.info` hasil perintah `flutter test --c
 
 ---
 
-## 3. Piramida & Inventaris Lengkap 48 File Pengujian
+## 3. Piramida & Inventaris Lengkap 50 File Pengujian
 
-### 3.1 Layer `core/` — Unit Test Utilitas, Jaringan, Penyimpanan & Router (`17` file)
+### 3.1 Layer `core/` — Unit Test Utilitas, Jaringan, Penyimpanan & Router (`18` file)
 
 | Berkas Test | Kasus | Cakupan Pengujian |
 |---|---:|---|
+| [audit_fixes_test.dart](../test/core/audit_fixes_test.dart) | 3 | FeatureFlags build produksi (sembunyikan layar unbacked + redirect) & isolasi HTTP 5xx *poison pill* SyncEngine |
 | [app_config_test.dart](../test/core/constants/app_config_test.dart) | 4 | URL produksi `/api`, normalisasi trailing slash, wajib HTTPS kecuali host lokal |
 | [error_messages_test.dart](../test/core/errors/error_messages_test.dart) | 7 | Pesan `AppException`, sanitasi error tak dikenal, pemetaan kode error sync |
 | [api_error_mapper_test.dart](../test/core/network/api_error_mapper_test.dart) | 16 | Mapping Zod 400 ke Bahasa Indonesia, 401/403/404/409/429/5xx, deteksi bisnis nonaktif |
@@ -114,10 +114,11 @@ Aturan yang diuji di kontrak: pembuatan & update produk tanpa ubah stok, arsip &
 | [drift_ui_integration_test.dart](../test/integration/drift_ui_integration_test.dart) | 2 | Alur UI lengkap di atas database Drift SQLite asli (`NativeDatabase.memory`) |
 | [offline_stress_test.dart](../test/integration/offline_stress_test.dart) | 1 | Uji ketahanan puluhan transaksi offline beruntun, konsistensi stok, dan sinkronisasi idempoten |
 
-### 3.6 Layer `presentation/` — Widget Test Layar 01–09, Fase 2 & E2E (`15` file)
+### 3.6 Layer `presentation/` — Widget Test Layar 01–09, Fase 2–3 & E2E (`16` file)
 
 | Berkas Test | Kasus | Cakupan Pengujian |
 |---|---:|---|
+| [phase3_completion_test.dart](../test/presentation/phase3_completion_test.dart) | 7 | Struk thermal 58/80mm & ESC/POS, label barcode EAN-13/Code128, Supplier & PO receive atomik, Batch FEFO, Konsol Super Admin |
 | [auth_screen_test.dart](../test/presentation/auth/auth_screen_test.dart) | 19 | Login, registrasi, validasi form, pemilih jenis usaha, OTP, dan layar sempit `320x568` |
 | [logout_flow_test.dart](../test/presentation/auth/logout_flow_test.dart) | 8 | Dialog peringatan FR-02 saat ada antrean `PENDING`/`FAILED`, opsi sinkronkan dulu vs keluar paksa |
 | [home_screen_test.dart](../test/presentation/catalog/home_screen_test.dart) | 11 | Pencarian lokal instan, toggle produk arsip, filter kategori/stok, aksi cepat, responsif `320x568` |

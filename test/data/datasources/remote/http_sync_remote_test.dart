@@ -299,4 +299,170 @@ void main() {
 
     await expectLater(remote.pull(), throwsA(isA<UnauthorizedException>()));
   });
+
+  test(
+    'pushProducts & pushTransactions memecah batch saat HTTP 500 parsial agar item sehat tetap tersinkron',
+    () async {
+      final adapter = _RoutingAdapter((options, body) {
+        if (options.method == 'POST' && options.path == '/sync/push') {
+          final txs = (body?['transactions'] as List<Object?>? ?? const []).cast<Map<String, dynamic>>();
+          if (txs.any((t) => t['id'] == 'tx-poison')) {
+            return (status: 500, body: '{"success":false,"message":"Internal Server Error"}');
+          }
+          return (
+            status: 200,
+            body: jsonEncode({
+              'success': true,
+              'data': {
+                'synced_product_ids': <String>[],
+                'synced_transaction_ids': [for (final t in txs) t['id']],
+                'failed_items': <Object>[],
+              },
+            }),
+          );
+        }
+        if (options.method == 'PUT' && options.path == '/products/p-poison') {
+          return (status: 500, body: '{"success":false}');
+        }
+        if (options.method == 'PUT' && options.path == '/products/p-healthy') {
+          return (status: 200, body: '{"success":true,"data":{"id":"p-healthy"}}');
+        }
+        return (status: 404, body: '{"success":false}');
+      });
+
+      final remote = HttpSyncRemote(_makeDio(adapter));
+      final now = DateTime.utc(2026, 12, 22, 10);
+
+      final txResults = await remote.pushTransactions([
+        TransactionPush(
+          id: 'tx-poison',
+          number: 'TMJ01-2026-000001',
+          type: TransactionType.stockIn,
+          transactionAt: now,
+          items: const [TransactionItemPush(id: 'i1', productId: 'p1', quantity: 1, unitCostSnapshot: 1000)],
+        ),
+        TransactionPush(
+          id: 'tx-healthy',
+          number: 'TMJ01-2026-000002',
+          type: TransactionType.stockIn,
+          transactionAt: now,
+          items: const [TransactionItemPush(id: 'i2', productId: 'p1', quantity: 2, unitCostSnapshot: 1000)],
+        ),
+      ]);
+      expect(txResults.firstWhere((r) => r.id == 'tx-healthy').isOk, isTrue);
+      expect(txResults.firstWhere((r) => r.id == 'tx-poison').isOk, isFalse);
+      expect(txResults.firstWhere((r) => r.id == 'tx-poison').errorCode, 'SERVER_ERROR');
+
+      final prodResults = await remote.pushProducts([
+        ProductPush(
+          id: 'p-poison',
+          name: 'Produk Rusak',
+          unit: 'pcs',
+          costPrice: 1000,
+          sellingPrice: 2000,
+          status: ProductStatus.active,
+          initialStock: null,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        ProductPush(
+          id: 'p-healthy',
+          name: 'Produk Sehat',
+          unit: 'pcs',
+          costPrice: 1000,
+          sellingPrice: 2000,
+          status: ProductStatus.active,
+          initialStock: null,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]);
+      expect(prodResults.firstWhere((r) => r.id == 'p-healthy').isOk, isTrue);
+      expect(prodResults.firstWhere((r) => r.id == 'p-poison').isOk, isFalse);
+      expect(prodResults.firstWhere((r) => r.id == 'p-poison').errorCode, 'SERVER_ERROR');
+    },
+  );
+
+  test(
+    'pushProducts & pushTransactions memecah batch saat HTTP 500 parsial agar item sehat tetap tersinkron',
+    () async {
+      final adapter = _RoutingAdapter((options, body) {
+        if (options.method == 'POST' && options.path == '/sync/push') {
+          final txs = (body?['transactions'] as List<Object?>? ?? const []).cast<Map<String, dynamic>>();
+          if (txs.any((t) => t['id'] == 'tx-poison')) {
+            return (status: 500, body: '{"success":false,"message":"Internal Server Error"}');
+          }
+          return (
+            status: 200,
+            body: jsonEncode({
+              'success': true,
+              'data': {
+                'synced_product_ids': <String>[],
+                'synced_transaction_ids': [for (final t in txs) t['id']],
+                'failed_items': <Object>[],
+              },
+            }),
+          );
+        }
+        if (options.method == 'PUT' && options.path == '/products/p-poison') {
+          return (status: 500, body: '{"success":false}');
+        }
+        if (options.method == 'PUT' && options.path == '/products/p-healthy') {
+          return (status: 200, body: '{"success":true,"data":{"id":"p-healthy"}}');
+        }
+        return (status: 404, body: '{"success":false}');
+      });
+
+      final remote = HttpSyncRemote(_makeDio(adapter));
+      final now = DateTime.utc(2026, 12, 22, 10);
+
+      final txResults = await remote.pushTransactions([
+        TransactionPush(
+          id: 'tx-poison',
+          number: 'TMJ01-2026-000001',
+          type: TransactionType.stockIn,
+          transactionAt: now,
+          items: const [TransactionItemPush(id: 'i1', productId: 'p1', quantity: 1, unitCostSnapshot: 1000)],
+        ),
+        TransactionPush(
+          id: 'tx-healthy',
+          number: 'TMJ01-2026-000002',
+          type: TransactionType.stockIn,
+          transactionAt: now,
+          items: const [TransactionItemPush(id: 'i2', productId: 'p1', quantity: 2, unitCostSnapshot: 1000)],
+        ),
+      ]);
+      expect(txResults.firstWhere((r) => r.id == 'tx-healthy').isOk, isTrue);
+      expect(txResults.firstWhere((r) => r.id == 'tx-poison').isOk, isFalse);
+      expect(txResults.firstWhere((r) => r.id == 'tx-poison').errorCode, 'SERVER_ERROR');
+
+      final prodResults = await remote.pushProducts([
+        ProductPush(
+          id: 'p-poison',
+          name: 'Produk Rusak',
+          unit: 'pcs',
+          costPrice: 1000,
+          sellingPrice: 2000,
+          status: ProductStatus.active,
+          initialStock: null,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        ProductPush(
+          id: 'p-healthy',
+          name: 'Produk Sehat',
+          unit: 'pcs',
+          costPrice: 1000,
+          sellingPrice: 2000,
+          status: ProductStatus.active,
+          initialStock: null,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]);
+      expect(prodResults.firstWhere((r) => r.id == 'p-healthy').isOk, isTrue);
+      expect(prodResults.firstWhere((r) => r.id == 'p-poison').isOk, isFalse);
+      expect(prodResults.firstWhere((r) => r.id == 'p-poison').errorCode, 'SERVER_ERROR');
+    },
+  );
 }

@@ -22,6 +22,7 @@ import '../../domain/repositories/super_admin_repository.dart';
 import '../../domain/repositories/supplier_repository.dart';
 import '../../domain/repositories/sync_repository.dart';
 import '../../domain/repositories/transaction_repository.dart';
+import '../constants/app_config.dart';
 import '../observability/error_reporter.dart';
 import '../storage/store_logo_storage.dart';
 import '../update/app_update_checker.dart';
@@ -229,3 +230,7 @@ final appUpdateCheckerProvider = Provider<AppUpdateChecker>((ref) => HttpAppUpda
 
 /// Layanan pemilihan & penyimpanan lokal logo toko terisolasi per `businessId`.
 final storeLogoServiceProvider = Provider<StoreLogoService>((ref) => DeviceStoreLogoService());
+
+/// Feature flags aktif: `main.dart` mengisi dari [AppConfig.featureFlags] (default off untuk layar
+/// yang belum memiliki endpoint backend); `dev/main_fake.dart` dan tes default mengaktifkan semua.
+final featureFlagsProvider = Provider<FeatureFlags>((ref) => const FeatureFlags.allEnabled());

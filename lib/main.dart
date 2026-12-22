@@ -257,6 +257,7 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
+        featureFlagsProvider.overrideWithValue(config.featureFlags),
         errorReporterProvider.overrideWithValue(errorReporter),
         authRepositoryProvider.overrideWithValue(authRepository),
         productRepositoryProvider.overrideWith((ref) => DriftProductRepository(db, _requireSession(ref))),

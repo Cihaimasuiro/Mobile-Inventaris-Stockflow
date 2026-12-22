@@ -9,22 +9,21 @@
 [![Release](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/actions/workflows/release.yml/badge.svg)](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/actions/workflows/release.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/Cihaimasuiro/Mobile-Inventaris-Stockflow?include_prereleases&label=release)](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/releases)
 
-Aplikasi mobile inventaris barang untuk pelaku UMKM berbasis **Flutter (Android & iOS)** dengan arsitektur **Offline-First** (Drift SQLite), pemindaian barcode kamera instan, valuasi aset & ekspor CSV, serta sinkronisasi latar belakang ke **Stockflow REST API** ([Dokumentasi API](https://stokflow-be.vercel.app/docs#/)).
+Aplikasi mobile inventaris barang untuk pelaku UMKM berbasis **Flutter (Android & iOS)** dengan arsitektur **Offline-First** (Drift SQLite), pemindaian barcode kamera instan, valuasi aset & ekspor CSV/Excel/PDF, serta sinkronisasi latar belakang ke **Stockflow REST API** ([Dokumentasi API](https://stokflow-be.vercel.app/api-docs)).
 
 ---
 
-## Fitur Utama (`v0.2.0`)
+## Status Fitur (Rilis `v0.2.0` vs Cabang `dev`)
 
 Dibangun mengikuti prinsip **YAGNI & Zero Over-Engineering** agar pencatatan stok toko/gudang tetap cepat (`< 0,5` detik pencarian lokal, `< 15` detik pencatatan transaksi):
 
-| Modul | Tersedia di `v0.2.0` (MVP Fase 1 + Fase 2 Offline-First) | Rencana Berikutnya (`v1.0.0` / Fase 3–4) |
+| Modul | Rilis `v0.2.0` (`main`) & Cabang `dev` | Dukungan Backend Live (15 Endpoint) |
 |---|---|---|
-| **Otentikasi & Profil Toko** | Registrasi, Login, Logout (peringatan data belum tersinkron), ubah profil toko & logo toko (galeri/kamera, terisolasi per `business_id`), proteksi peran `OWNER` vs `STAFF` | CRUD akun Staf di backend (`/api/staff`), lupa/ganti password, Web Admin Portal *(v1.0.0)* |
-| **Master Produk & Katalog** | Tambah, edit, arsip lunak & aktifkan kembali (*unarchive*), kategori produk, filter `Tersedia`/`Habis` & kategori, pencarian lokal instan, scan barcode kamera (`mobile_scanner` + flash) | Batch & Expired Date / FEFO *(Fase 3)*, manajemen supplier & PO *(Fase 3)* |
-| **Transaksi Stok** | Barang Masuk (`STOCK_IN`) & Barang Keluar (`STOCK_OUT`) multi-item, nomor otomatis `[BUSINESS_CODE]-[TAHUN]-[NOMOR_URUT]`, validasi anti-stok-minus atomik, `unit_cost_snapshot` historis | *Stock Opname* terpandu *(Fase 3)*, Modul Kasir POS *(Fase 4)* |
-| **Riwayat, Laporan & Audit** | Riwayat transaksi dengan pencarian + filter jenis & rentang tanggal, Laporan Nilai Aset (`/reports`), ekspor CSV (RFC 4180 + UTF-8 BOM + anti formula injection), Jejak Audit Aktivitas (`/audit-logs`) | Laba rugi kotor & analisis *fast/slow-moving* *(Fase 4)* |
-| **Offline-First & Pembaruan** | Drift SQLite (migrasi teruji `v1 → v3`), auto-sync `connectivity_plus`, UUID v4 idempoten, pagination `cursor`, cek pembaruan `version.json`, diagnostik error ter-sanitasi (`ErrorReporter`) | Multi-gudang / multi-cabang *(Fase 4)*, Play App Signing & TestFlight *(v1.0.0)* |
-| **Hardware & Notifikasi** | Kamera internal HP (auto-focus + lampu flash) | Printer thermal Bluetooth & *Low Stock Alert* *(Fase 3)* |
+| **Otentikasi & Profil Toko** | Register, Login, Logout (peringatan antrean lokal), edit profil & logo toko lokal (bertahan saat login ulang), proteksi RBAC `OWNER`/`STAFF` | Auth MVP aktif. OTP/Reset Password (`/forgot-password`), Staf (`/staff`), dan Super Admin (`/admin`) disembunyikan di build produksi lewat *feature flag* hingga endpoint backend tersedia |
+| **Master Produk & Katalog** | Tambah, edit, arsip lunak & *unarchive*, kategori relasional (`/categories`), `min_stock` & filter Menipis, scan barcode kamera (`mobile_scanner`) | Produk CRUD & sync aktif. Kategori & `min_stock` tersimpan lokal (tidak terhapus saat sync) |
+| **Transaksi, Opname & PO** | `STOCK_IN` & `STOCK_OUT` multi-item (anti-stok-minus, `unit_cost_snapshot`), *Stock Opname* (`/stock-opname`), Supplier & Purchase Order (`/suppliers`, `/purchase-orders`) | Transaksi, Opname, dan Terima PO otomatis sinkron stok via `/api/sync/push` |
+| **Batch FEFO, Cetak & Laporan** | Pelacakan Batch & Kedaluwarsa FEFO (`/batches`), cetak Struk Thermal 58/80mm (PDF & ESC/POS) & Label Barcode 50×30mm, Laporan Aset & ekspor CSV/Excel/PDF, Jejak Audit | Laporan & ekspor berjalan 100% dari SQLite lokal; cetak thermal & barcode berjalan *pure Dart* tanpa SDK native rentan |
+| **Offline-First & Keandalan** | Drift SQLite (migrasi teruji `v1 → v7`), auto-sync `connectivity_plus`, isolasi HTTP 5xx *poison pill*, pagination `cursor`, cek pembaruan `version.json`, diagnostik ter-sanitasi | Penuh — termasuk rilis Android 64-bit (`arm64-v8a`) & 32-bit (`armeabi-v7a`) mulai rilis berikutnya |
 
 ---
 
@@ -32,7 +31,7 @@ Dibangun mengikuti prinsip **YAGNI & Zero Over-Engineering** agar pencatatan sto
 
 Artefak rilis resmi tersedia di halaman [GitHub Releases](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/releases):
 
-- **Android:** `StokFlow-<tag>-android-arm64.apk` — ditandatangani dengan upload keystore tetap (`signed_with_release_key: true` pada rilis stabil) sehingga pembaruan versi berikutnya dapat langsung menimpa aplikasi lama tanpa kehilangan data SQLite lokal.
+- **Android (64-bit & 32-bit):** `StokFlow-<tag>-android-arm64.apk` (perangkat modern) dan `StokFlow-<tag>-android-armeabi-v7a.apk` (HP Android budget 32-bit, mulai rilis berikutnya) — ditandatangani dengan upload keystore tetap (`signed_with_release_key: true` pada rilis stabil) agar update menimpa aplikasi lama tanpa kehilangan data SQLite lokal.
 - **iOS (Pilot):** `StokFlow-<tag>-ios-unsigned.ipa` — dibangun dengan Xcode 26+ (pasang via Sideloadly/AltStore hingga distribusi TestFlight/App Store pada `v1.0.0`).
 - **Verifikasi Integritas:** Bandingkan checksum berkas dengan `SHA256SUMS.txt` dari halaman rilis yang sama:
   ```bash
@@ -94,6 +93,9 @@ Konfigurasi runtime diteruskan lewat `--dart-define` tanpa membundel file `.env`
 | `APP_VERSION` | `0.2.0` | Versi tampilan aplikasi (otomatis disuntikkan pipeline rilis) |
 | `APP_BUILD_NUMBER` | `4` | Build number monotonik (`+BUILD`) untuk pemeriksaan pembaruan |
 | `UPDATE_MANIFEST_URL` | `.../releases/latest/download/version.json` | URL manifest JSON CDN GitHub Releases |
+| `ENABLE_OTP_AUTH` | `false` | Aktifkan tautan Lupa Kata Sandi (`/forgot-password`) di build produksi setelah backend OTP aktif |
+| `ENABLE_STAFF_MANAGEMENT` | `false` | Aktifkan menu Kelola Staf (`/staff`) di build produksi setelah backend `/api/staff` aktif |
+| `ENABLE_SUPER_ADMIN` | `false` | Aktifkan Konsol Super Admin (`/admin`) di build produksi setelah backend `/api/admin/*` aktif |
 
 Contoh menjalankan dengan backend lokal (Android Emulator):
 ```bash
@@ -116,7 +118,7 @@ flutter run \
 |---|---|
 | **Framework & UI** | Flutter, Dart `^3.14.0`, `material_ui` (tema minimalis Gojek Green) |
 | **State & Routing** | `flutter_riverpod`, `go_router` |
-| **Offline Database** | `drift` + `drift_flutter` (SQLite lokal, skema v3) |
+| **Offline Database** | `drift` + `drift_flutter` (SQLite lokal, skema v7) |
 | **Jaringan & Sync** | `dio`, `connectivity_plus`, `uuid` (v4 idempoten) |
 | **Keamanan & Media** | `flutter_secure_storage` (Keystore/Keychain), `mobile_scanner`, `image_picker`, `path_provider`, `share_plus` |
 | **Backend API** | Stockflow REST API (`https://stokflow-be.vercel.app/api`) |
@@ -213,5 +215,5 @@ Lihat prosedur lengkap, *Pre-Launch Gate Checklist*, dan *Rollback Playbook* di 
 - [Mockup Visual High-Fidelity (PDF)](docs/Mockup%20Visual%20High-Fidelity%20StokFlow%20UMKM%20(MVP).pdf) — Referensi antarmuka layar aplikasi.
 - [Kebijakan & Mekanisme Rilis](docs/RELEASE_POLICY.md) — Standar SemVer 2.0.0, gerbang rilis, signing, rollout, dan rollback.
 - [Roadmap Rilis (`v0.1.0-beta.1` → `v1.0.0`)](docs/RELEASE_ROADMAP.md) — Peta evolusi fitur, exit criteria, dan strategi Website Admin.
-- [Dokumentasi & Laporan Unit Testing](docs/UNIT_TESTING_REPORT.md) — Hasil eksekusi 416 test, laporan coverage per layer (`91,1%`), inventaris 48 file test, dan panduan reproduksi.
+- [Dokumentasi & Laporan Unit Testing](docs/UNIT_TESTING_REPORT.md) — Hasil eksekusi seluruh test suite, laporan coverage per layer (`>= 80%` wajib di CI), inventaris file test, dan panduan reproduksi.
 - [CHANGELOG.md](CHANGELOG.md) — Catatan perubahan per versi (Keep a Changelog 1.1.0).

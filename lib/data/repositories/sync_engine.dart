@@ -34,6 +34,7 @@ class SyncEngine {
     this.transactionBatchSize = 50,
     this.pullOverlap = const Duration(seconds: 60),
     this.maxPullPages = 1000,
+    this.maxConsecutiveServerErrors = 3,
     this._ids = const UuidV4Generator(),
     this._errorReporter,
   });
@@ -47,6 +48,11 @@ class SyncEngine {
   final int transactionBatchSize;
   final Duration pullOverlap;
   final int maxPullPages;
+
+  /// Setelah [maxConsecutiveServerErrors] kali berturut-turut gagal HTTP 5xx pada item yang sama,
+  /// item dikarantina ke status `FAILED` (`SERVER_ERROR`) agar tidak memblokir antrean di belakangnya.
+  final int maxConsecutiveServerErrors;
+  final Map<String, int> _serverErrorCounts = {};
 
   String get _businessId => _session.businessId;
 
@@ -109,14 +115,22 @@ class SyncEngine {
       if (batch.isEmpty) return;
       attempted.addAll(batch.map((e) => e.$1.id));
 
-      final results = {
-        for (final r in await _remote.pushProducts([for (final e in batch) e.$2])) r.id: r,
-      };
+      Map<String, PushItemResult> results;
+      try {
+        results = {
+          for (final r in await _remote.pushProducts([for (final e in batch) e.$2])) r.id: r,
+        };
+      } on NetworkException catch (e, st) {
+        if (!e.isServerError) rethrow;
+        results = await _isolateProductServerErrors(batch, e, st);
+        if (results.isEmpty) rethrow;
+      }
 
       final now = clock.now().toUtc();
       for (final (row, _) in batch) {
         final result = results[row.id];
         if (result == null) continue; // tidak di-ack server: tetap PENDING
+        _serverErrorCounts.remove('product:${row.id}');
         if (result.isOk) {
           await queue.markProductSynced(_businessId, row.id, now, pushedUpdatedAt: row.updatedAt);
         } else {
@@ -124,6 +138,53 @@ class SyncEngine {
         }
       }
     }
+  }
+
+  Future<Map<String, PushItemResult>> _isolateProductServerErrors(
+    List<(ProductRow, ProductPush)> batch,
+    NetworkException error,
+    StackTrace stackTrace,
+  ) async {
+    final resolved = <String, PushItemResult>{};
+    final failedIds = <String>[];
+    if (batch.length > 1) {
+      for (final (row, push) in batch) {
+        try {
+          for (final r in await _remote.pushProducts([push])) {
+            resolved[r.id] = r;
+          }
+        } on NetworkException catch (inner) {
+          if (!inner.isServerError) rethrow;
+          failedIds.add(row.id);
+        }
+      }
+      if (resolved.isNotEmpty) {
+        for (final id in failedIds) {
+          resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
+        }
+        return resolved;
+      }
+    } else {
+      failedIds.add(batch.single.$1.id);
+    }
+
+    for (final id in failedIds) {
+      final key = 'product:$id';
+      final count = (_serverErrorCounts[key] ?? 0) + 1;
+      if (count >= maxConsecutiveServerErrors) {
+        _serverErrorCounts.remove(key);
+        _errorReporter?.record(
+          source: ErrorSource.sync,
+          error: error,
+          stackTrace: stackTrace,
+          context: 'sync_5xx_$key',
+        );
+        resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
+      } else {
+        _serverErrorCounts[key] = count;
+      }
+    }
+    return resolved;
   }
 
   Future<void> _pushTransactions() async {
@@ -162,11 +223,19 @@ class SyncEngine {
             ],
           ),
       ];
-      final results = {for (final r in await _remote.pushTransactions(payload)) r.id: r};
+      Map<String, PushItemResult> results;
+      try {
+        results = {for (final r in await _remote.pushTransactions(payload)) r.id: r};
+      } on NetworkException catch (e, st) {
+        if (!e.isServerError) rethrow;
+        results = await _isolateTransactionServerErrors(payload, e, st);
+        if (results.isEmpty) rethrow;
+      }
 
       for (final v in views) {
         final result = results[v.header.id];
         if (result == null) continue;
+        _serverErrorCounts.remove('tx:${v.header.id}');
         if (result.isOk) {
           final changed = result.serverNumber != null && result.serverNumber != v.header.transactionNumber;
           await queue.markTransactionSynced(_businessId, v.header.id, number: changed ? result.serverNumber : null);
@@ -175,6 +244,53 @@ class SyncEngine {
         }
       }
     }
+  }
+
+  Future<Map<String, PushItemResult>> _isolateTransactionServerErrors(
+    List<TransactionPush> payload,
+    NetworkException error,
+    StackTrace stackTrace,
+  ) async {
+    final resolved = <String, PushItemResult>{};
+    final failedIds = <String>[];
+    if (payload.length > 1) {
+      for (final tx in payload) {
+        try {
+          for (final r in await _remote.pushTransactions([tx])) {
+            resolved[r.id] = r;
+          }
+        } on NetworkException catch (inner) {
+          if (!inner.isServerError) rethrow;
+          failedIds.add(tx.id);
+        }
+      }
+      if (resolved.isNotEmpty) {
+        for (final id in failedIds) {
+          resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
+        }
+        return resolved;
+      }
+    } else {
+      failedIds.add(payload.single.id);
+    }
+
+    for (final id in failedIds) {
+      final key = 'tx:$id';
+      final count = (_serverErrorCounts[key] ?? 0) + 1;
+      if (count >= maxConsecutiveServerErrors) {
+        _serverErrorCounts.remove(key);
+        _errorReporter?.record(
+          source: ErrorSource.sync,
+          error: error,
+          stackTrace: stackTrace,
+          context: 'sync_5xx_$key',
+        );
+        resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
+      } else {
+        _serverErrorCounts[key] = count;
+      }
+    }
+    return resolved;
   }
 
   Future<void> _pullAll() async {

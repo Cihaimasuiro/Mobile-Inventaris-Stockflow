@@ -132,12 +132,12 @@ void main() {
     );
     await v1.close();
 
-    // 2. Buka file yang sama dengan AppDatabase v6 -> memicu onUpgrade(1 -> 6).
+    // 2. Buka file yang sama dengan AppDatabase v7 -> memicu onUpgrade(1 -> 7).
     final v2 = AppDatabase(NativeDatabase(dbFile));
     addTearDown(v2.close);
 
     final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(userVersion, 6);
+    expect(userVersion, 7);
 
     // Pastikan kolom businesses.logo_path tersedia dan data bisnis v1 tetap utuh.
     final migratedBiz = await v2.businessDao.getById('biz-1');
