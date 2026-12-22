@@ -5,6 +5,7 @@ import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/data/datasources/remote/sync_remote.dart';
 import 'package:stokflow/data/repositories/drift_sync_repository.dart';
 import 'package:stokflow/data/repositories/sync_engine.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 
 import 'fake_sync_server.dart';
 
@@ -20,6 +21,20 @@ class _PoisonProductServer extends FakeSyncServer {
     }
     return super.pushProducts(items);
   }
+}
+
+/// Menolak produk [rejected] secara permanen (bukan HTTP 500), produk lain diterima.
+class _RejectingProductServer extends FakeSyncServer {
+  final Set<String> rejected = {};
+
+  @override
+  Future<List<PushItemResult>> pushProducts(List<ProductPush> items) async => [
+    for (final p in items)
+      if (rejected.contains(p.id))
+        PushItemResult.failed(p.id, 'DUPLICATE_BARCODE')
+      else
+        ...await super.pushProducts([p]),
+  ];
 }
 
 class _CountingEngine extends SyncEngine {
@@ -150,6 +165,38 @@ void main() {
     await device.newProduct(name: 'C');
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(engine.runs, before + 1, reason: 'percobaan tadi tidak diterima, jadi backoff kini dipatuhi');
+  });
+
+  test('penjualan yang tertahan tidak membuat pull memicu sinkronisasi berulang', () async {
+    final rejecting = _RejectingProductServer();
+    final device = await TestDevice.create(rejecting);
+    addTearDown(device.dispose);
+    final engine = _CountingEngine(device, rejecting);
+    final repo = DriftSyncRepository(
+      db: device.db,
+      session: device.session,
+      engine: engine,
+      tickInterval: const Duration(minutes: 10),
+      debounce: const Duration(milliseconds: 20),
+    );
+    addTearDown(repo.dispose);
+    // Produk sehat ini terus ikut di setiap pull selama jendela overlap.
+    final healthy = await device.newProduct(name: 'Sehat');
+    final rejected = await device.newProduct(name: 'Ditolak');
+    rejecting.rejected.add(rejected);
+    // Produknya tidak dikenal server, jadi penjualan ini tetap PENDING tanpa backoff.
+    await device.move(rejected, TransactionType.stockOut, 1);
+
+    repo.start();
+    await eventually(() async {
+      final summary = await repo.watchSummary().first;
+      return rejecting.products.containsKey(healthy) && summary.failedCount == 1 && summary.pendingCount == 1;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 500)); // siklus susulan yang wajar habis
+    final settled = engine.runs;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+
+    expect(engine.runs, settled, reason: 'pull tanpa perubahan tidak boleh memicu siklus baru');
   });
 
   test('issue (mis. perlu login ulang) menghentikan pemicu otomatis', () async {

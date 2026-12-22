@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show TableUpdate;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/data/datasources/remote/sync_remote.dart';
 import 'package:stokflow/domain/entities/enums.dart';
@@ -213,6 +214,38 @@ void main() {
       expect(result.skippedTransactions, 0);
       expect(await d.trxStatus(txConfirmed), SyncStatus.synced);
       expect((await d.db.productDao.getById('biz-a', id))!.currentStock, 6);
+    });
+
+    test('applyPull dengan data yang sama tidak menulis ulang baris apa pun', () async {
+      final local = await d.newProduct(name: 'Lokal', stock: 10);
+      Future<void> pull({String number = 'TMJ01-2026-000001', int stock = 5}) => d.db.pullMergeDao.applyPull(
+        'biz-a',
+        products: [
+          _pulled(stock: stock),
+          _pulled(id: local, stock: 10),
+        ],
+        transactions: [_pulledTrx(number: number)],
+        at: _t,
+        newId: () => 'gen',
+      );
+      await pull();
+
+      final updates = <TableUpdate>[];
+      final sub = d.db.tableUpdates().listen(updates.addAll);
+      addTearDown(sub.cancel);
+
+      await pull();
+      await pumpEventQueue();
+      expect(updates, isEmpty, reason: 'baris SYNCED, produk lokal PENDING, dan transaksi semuanya tidak berubah');
+
+      await pull(stock: 6);
+      await pumpEventQueue();
+      expect(updates.map((u) => u.table), {'products'});
+
+      updates.clear();
+      await pull(stock: 6, number: 'TMJ01-2026-000002');
+      await pumpEventQueue();
+      expect(updates.map((u) => u.table), {'stock_transactions'});
     });
 
     test('applyPull tidak bisa menimpa produk milik bisnis lain walau id sama', () async {
