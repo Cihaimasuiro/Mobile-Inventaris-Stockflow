@@ -29,8 +29,6 @@ class HttpSyncRemote implements SyncRemote {
     }
 
     final results = <PushItemResult>[];
-    final serverErroredUpdateIds = <String>[];
-    NetworkException? lastServerError;
 
     if (created.isNotEmpty) {
       results.addAll(await _pushCreatedProducts(created));
@@ -60,16 +58,8 @@ class HttpSyncRemote implements SyncRemote {
         results.add(PushItemResult.failed(p.id, e.message));
       } on NetworkException catch (e) {
         if (!e.isServerError) rethrow;
-        lastServerError = e;
-        serverErroredUpdateIds.add(p.id);
-      }
-    }
-
-    if (serverErroredUpdateIds.isNotEmpty) {
-      // Jika item lain di siklus ini berhasil, biarkan item 500 tetap PENDING (tidak di-ack)
-      // agar SyncEngine yang memverifikasi kesehatan server & menghitung kegagalan beruntun.
-      if (results.isEmpty) {
-        throw lastServerError!;
+        // Item ini punya permintaan sendiri: laporkan agar SyncEngine bisa menghitungnya.
+        results.add(PushItemResult.serverError(p.id));
       }
     }
 

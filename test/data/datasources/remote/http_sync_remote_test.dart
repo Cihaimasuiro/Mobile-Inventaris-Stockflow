@@ -331,7 +331,7 @@ void main() {
       throwsA(isA<NetworkException>().having((e) => e.isServerError, 'isServerError', isTrue)),
     );
 
-    // PUT /products/:id parsial: p-healthy langsung ok, p-poison tidak di-ack (tetap PENDING, belum FAILED).
+    // PUT /products/:id parsial: p-healthy ok, p-poison dilaporkan sebagai error server (belum penolakan permanen).
     final prodResults = await remote.pushProducts([
       ProductPush(
         id: 'p-poison',
@@ -356,6 +356,7 @@ void main() {
         updatedAt: now,
       ),
     ]);
-    expect(prodResults.map((r) => (r.id, r.isOk)), [('p-healthy', true)]);
+    expect(prodResults.map((r) => (r.id, r.isOk)), [('p-poison', false), ('p-healthy', true)]);
+    expect(prodResults.first.isServerError, isTrue);
   });
 }
