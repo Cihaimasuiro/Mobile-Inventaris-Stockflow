@@ -8,6 +8,8 @@ import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
 import 'package:stokflow/core/utils/rupiah_formatter.dart';
+import 'package:stokflow/core/utils/thermal_print_generator.dart';
+import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
@@ -22,6 +24,120 @@ class TransactionDetailScreen extends ConsumerWidget {
 
   final String transactionId;
 
+  Future<void> _openThermalPrintSheet(BuildContext context, WidgetRef ref, StockTransaction tx) async {
+    final session = ref.read(sessionProvider).value;
+    if (session == null) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            key: const Key('thermal-receipt-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Cetak Struk #${tx.number}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 6),
+              ListTile(
+                key: const Key('print-receipt-58mm'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.print_outlined, size: 20, color: AppColors.primaryText),
+                title: const Text(
+                  'Struk Thermal 58mm (PDF)',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('Siap cetak ke printer thermal Bluetooth via RawBT / Print'),
+                onTap: () => Navigator.of(sheetContext).pop('pdf58'),
+              ),
+              ListTile(
+                key: const Key('print-receipt-80mm'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.print_outlined, size: 20, color: AppColors.ink),
+                title: const Text(
+                  'Struk Thermal 80mm (PDF)',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                onTap: () => Navigator.of(sheetContext).pop('pdf80'),
+              ),
+              ListTile(
+                key: const Key('print-receipt-escpos'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.bluetooth_outlined, size: 20, color: AppColors.ink),
+                title: const Text(
+                  'Payload ESC/POS 58mm (.bin)',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('Kirim langsung ke aplikasi printer thermal Bluetooth'),
+                onTap: () => Navigator.of(sheetContext).pop('escpos'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    await _shareReceipt(context, ref, tx, session, choice);
+  }
+
+  Future<void> _shareReceipt(
+    BuildContext context,
+    WidgetRef ref,
+    StockTransaction tx,
+    AuthSession session,
+    String choice,
+  ) async {
+    try {
+      final safeNo = tx.number.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      if (choice == 'escpos') {
+        final bytes = ThermalPrintGenerator.buildEscPosReceiptBytes(transaction: tx, session: session);
+        await ref
+            .read(reportSharerProvider)
+            .shareFile(
+              filename: 'struk_$safeNo.bin',
+              bytes: bytes,
+              mimeType: 'application/octet-stream',
+              subject: 'Struk ESC/POS #${tx.number}',
+            );
+      } else {
+        final width = choice == 'pdf80' ? 80 : 58;
+        final bytes = await ThermalPrintGenerator.buildThermalReceiptPdf(
+          transaction: tx,
+          session: session,
+          paperWidthMm: width,
+        );
+        await ref
+            .read(reportSharerProvider)
+            .shareFile(
+              filename: 'struk_${safeNo}_${width}mm.pdf',
+              bytes: bytes,
+              mimeType: 'application/pdf',
+              subject: 'Struk Thermal #${tx.number}',
+            );
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Struk siap dicetak / dibagikan.'), behavior: SnackBarBehavior.floating),
+        );
+    } on Object catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transaction = ref.watch(transactionDetailProvider(transactionId));
@@ -34,11 +150,18 @@ class TransactionDetailScreen extends ConsumerWidget {
         leading: BackButton(onPressed: onBack),
         title: const Text('Detail Transaksi'),
         actions: [
-          if (value != null)
+          if (value != null) ...[
+            IconButton(
+              key: const Key('detail-print-receipt'),
+              tooltip: 'Cetak struk thermal',
+              onPressed: () => _openThermalPrintSheet(context, ref, value),
+              icon: const Icon(Icons.print_outlined, size: 21),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 14),
               child: Center(child: SyncStatusChip(status: value.syncStatus, fontSize: 12, onDark: true)),
             ),
+          ],
         ],
       ),
       body: transaction.when(

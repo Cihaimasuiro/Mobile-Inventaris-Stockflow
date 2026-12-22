@@ -6,12 +6,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/repositories/drift_audit_log_repository.dart';
+import 'package:stokflow/data/repositories/drift_batch_repository.dart';
 import 'package:stokflow/data/repositories/drift_category_repository.dart';
 import 'package:stokflow/data/repositories/drift_product_repository.dart';
+import 'package:stokflow/data/repositories/drift_purchase_order_repository.dart';
 import 'package:stokflow/data/repositories/drift_staff_repository.dart';
+import 'package:stokflow/data/repositories/drift_super_admin_repository.dart';
+import 'package:stokflow/data/repositories/drift_supplier_repository.dart';
+import 'package:stokflow/data/repositories/drift_transaction_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/purchase_order.dart';
 
 /// Database helper yang menciptakan skema PERSIS v0.1.x (`schemaVersion == 1`) di file SQLite nyata
 /// untuk menguji jalur `onUpgrade(from: 1, to: 2)` pada [AppDatabase] tanpa kehilangan data.
@@ -97,7 +103,7 @@ class _LegacyV1Database extends GeneratedDatabase {
 }
 
 void main() {
-  test('migrasi Drift v1 -> v5 mempertahankan 100% data dan mengaktifkan kategori relasional, audit_logs, logo_path, min_stock, serta staff_members + can_view_cost_price', () async {
+  test('migrasi Drift v1 -> v6 mempertahankan 100% data dan mengaktifkan fitur Fase 2 & Fase 3 (kategori, staf HPP, supplier, PO, batch FEFO, super admin)', () async {
     final tempDir = await Directory.systemTemp.createTemp('stokflow_mig_v1_v2_');
     addTearDown(() => tempDir.delete(recursive: true));
     final dbFile = File('${tempDir.path}${Platform.pathSeparator}stokflow.sqlite');
@@ -126,12 +132,12 @@ void main() {
     );
     await v1.close();
 
-    // 2. Buka file yang sama dengan AppDatabase v5 -> memicu onUpgrade(1 -> 5).
+    // 2. Buka file yang sama dengan AppDatabase v6 -> memicu onUpgrade(1 -> 6).
     final v2 = AppDatabase(NativeDatabase(dbFile));
     addTearDown(v2.close);
 
     final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(userVersion, 5);
+    expect(userVersion, 6);
 
     // Pastikan kolom businesses.logo_path tersedia dan data bisnis v1 tetap utuh.
     final migratedBiz = await v2.businessDao.getById('biz-1');
@@ -227,6 +233,95 @@ void main() {
     expect(clearedProd.category, isNull);
     expect(clearedProd.categoryId, isNull);
 
+    // Pastikan tabel Fase 3B (suppliers, purchase_orders, product_batches FEFO, super_admin cascade) bekerja.
+    final supplierRepo = DriftSupplierRepository(v2, session);
+    final poRepo = DriftPurchaseOrderRepository(v2, session);
+    final batchRepo = DriftBatchRepository(v2, session);
+    final txRepo = DriftTransactionRepository(v2, session);
+
+    final sup = await supplierRepo.createSupplier(name: 'PT Sumber Makmur', phone: '0812345');
+    final po = await poRepo.createOrder(
+      supplierId: sup.id,
+      items: [const PurchaseOrderItemInput(productId: 'prod-1', quantity: 5, unitCost: 8200)],
+    );
+    await poRepo.markOrdered(po.id);
+    final received = await poRepo.receiveOrder(po.id);
+    expect(received.order.status, PurchaseOrderStatus.received);
+    expect(received.transaction.type, TransactionType.stockIn);
+    expect((await productRepo.watchProduct('prod-1').first)!.currentStock, 32);
+
+    // FEFO batch deduction: batch A (expired sooner) deducted before batch B.
+    final bEarly = await batchRepo.addBatch(
+      productId: 'prod-1',
+      batchCode: 'LOT-EARLY',
+      expiryDate: DateTime.utc(2027, 1, 10),
+      quantity: 3,
+    );
+    final bLate = await batchRepo.addBatch(
+      productId: 'prod-1',
+      batchCode: 'LOT-LATE',
+      expiryDate: DateTime.utc(2027, 6, 10),
+      quantity: 10,
+    );
+    await txRepo.createTransaction(
+      const NewTransaction(
+        type: TransactionType.stockOut,
+        items: [NewTransactionItem(productId: 'prod-1', quantity: 5)],
+      ),
+    );
+    final afterFefo = await batchRepo.watchBatches(productId: 'prod-1', onlyPositive: false).first;
+    expect(afterFefo.firstWhere((b) => b.id == bEarly.id).quantity, 0);
+    expect(afterFefo.firstWhere((b) => b.id == bLate.id).quantity, 8);
+
+    // Super Admin cascade (Aturan Bisnis 6): akun MANUAL tetap nonaktif saat bisnis diaktifkan kembali.
+    final nowUtc = DateTime.utc(2026, 12, 22);
+    await v2.superAdminDao.upsertAccount(
+      PlatformAccountsCompanion.insert(
+        id: 'acc-owner',
+        businessId: const Value('biz-1'),
+        name: 'Budi Owner',
+        email: const Value('budi@toko.id'),
+        role: UserRole.owner,
+        status: StaffStatus.active,
+        statusChangedAt: nowUtc,
+        createdAt: nowUtc,
+        updatedAt: nowUtc,
+      ),
+    );
+    await v2.superAdminDao.upsertAccount(
+      PlatformAccountsCompanion.insert(
+        id: 'acc-manual-off',
+        businessId: const Value('biz-1'),
+        name: 'Staf Nonaktif Manual',
+        phone: const Value('081111'),
+        role: UserRole.staff,
+        status: StaffStatus.inactive,
+        inactiveReason: const Value(InactiveReason.manual),
+        statusChangedAt: nowUtc,
+        createdAt: nowUtc,
+        updatedAt: nowUtc,
+      ),
+    );
+    const adminSession = AuthSession(
+      userId: 'u-admin',
+      userName: 'Super Admin',
+      businessId: 'biz-1',
+      businessCode: 'ADMIN',
+      businessName: 'Platform',
+      role: UserRole.superAdmin,
+    );
+    final adminRepo = DriftSuperAdminRepository(v2, adminSession);
+    await adminRepo.setBusinessStatus('biz-1', BusinessStatus.inactive, reason: 'Audit');
+    var accs = await adminRepo.watchAccounts(businessId: 'biz-1').first;
+    expect(accs.firstWhere((a) => a.id == 'acc-owner').status, StaffStatus.inactive);
+    expect(accs.firstWhere((a) => a.id == 'acc-owner').inactiveReason, InactiveReason.businessInactive);
+    expect(accs.firstWhere((a) => a.id == 'acc-manual-off').inactiveReason, InactiveReason.manual);
+
+    await adminRepo.setBusinessStatus('biz-1', BusinessStatus.active);
+    accs = await adminRepo.watchAccounts(businessId: 'biz-1').first;
+    expect(accs.firstWhere((a) => a.id == 'acc-owner').status, StaffStatus.active);
+    expect(accs.firstWhere((a) => a.id == 'acc-manual-off').status, StaffStatus.inactive);
+
     final logs = await auditRepo.watchLogs().first;
     expect(
       logs.map((l) => l.action),
@@ -237,6 +332,12 @@ void main() {
         AuditAction.staffStatusChanged,
         AuditAction.categoryUpdated,
         AuditAction.categoryDeleted,
+        AuditAction.supplierCreated,
+        AuditAction.purchaseOrderCreated,
+        AuditAction.purchaseOrderReceived,
+        AuditAction.batchAdded,
+        AuditAction.businessDeactivated,
+        AuditAction.businessActivated,
       ]),
     );
     expect(logs.every((l) => l.businessId == 'biz-1'), isTrue);

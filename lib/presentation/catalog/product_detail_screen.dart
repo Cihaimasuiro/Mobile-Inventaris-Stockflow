@@ -9,6 +9,7 @@ import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
+import 'package:stokflow/core/utils/thermal_print_generator.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
@@ -290,11 +291,85 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     }
   }
 
+  Future<void> _printBarcodeLabel(Product product) async {
+    final session = ref.read(sessionProvider).value;
+    if (session == null) return;
+    final copies = await showModalBottomSheet<int>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            key: const Key('barcode-label-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Cetak Label Barcode (${product.skuBarcode})',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Ukuran stiker thermal 50×30mm (nama produk, harga jual, dan barcode).',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final count in [1, 4, 8, 12])
+                    OutlinedButton(
+                      key: Key('barcode-copies-$count'),
+                      onPressed: () => Navigator.of(sheetContext).pop(count),
+                      child: Text('$count Label'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (copies == null || !mounted) return;
+    try {
+      final bytes = await ThermalPrintGenerator.buildBarcodeLabelPdf(
+        product: product,
+        session: session,
+        copies: copies,
+      );
+      final safeCode = (product.skuBarcode ?? product.id).replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      await ref
+          .read(reportSharerProvider)
+          .shareFile(
+            filename: 'label_${safeCode}_${copies}x.pdf',
+            bytes: bytes,
+            mimeType: 'application/pdf',
+            subject: 'Label Barcode ${product.name}',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('$copies label barcode siap dicetak.'), behavior: SnackBarBehavior.floating),
+        );
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final asyncProduct = ref.watch(productDetailProvider(widget.productId));
     final loadedProduct = asyncProduct.value;
     final headerArchived = loadedProduct?.status == ProductStatus.archived;
+    final hasBarcode = loadedProduct != null && (loadedProduct.skuBarcode ?? '').trim().isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -302,6 +377,13 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
         leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         title: const Text('Detail Produk'),
         actions: [
+          if (hasBarcode)
+            IconButton(
+              key: const Key('product-print-label'),
+              tooltip: 'Cetak label barcode',
+              onPressed: () => _printBarcodeLabel(loadedProduct),
+              icon: const Icon(Icons.qr_code_2_outlined, size: 21),
+            ),
           if (headerArchived)
             const Padding(
               padding: EdgeInsets.only(right: 16),

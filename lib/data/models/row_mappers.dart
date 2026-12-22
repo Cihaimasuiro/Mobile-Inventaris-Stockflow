@@ -1,10 +1,15 @@
 import 'package:stokflow/core/storage/app_database.dart';
+import 'package:stokflow/data/datasources/local/daos/batch_dao.dart';
+import 'package:stokflow/data/datasources/local/daos/purchase_order_dao.dart';
 import 'package:stokflow/data/datasources/local/daos/transaction_dao.dart';
 import 'package:stokflow/domain/entities/audit_log.dart';
 import 'package:stokflow/domain/entities/category.dart';
 import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/domain/entities/product_batch.dart';
+import 'package:stokflow/domain/entities/purchase_order.dart';
 import 'package:stokflow/domain/entities/staff_member.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
+import 'package:stokflow/domain/entities/supplier.dart';
 
 /// Baris DB -> entitas domain. Semua waktu dinormalkan ke UTC.
 Product productFromRow(ProductRow r) => Product(
@@ -81,4 +86,56 @@ StockTransaction transactionFromView(TransactionView v) => StockTransaction(
         unitCostSnapshot: i.item.unitCostSnapshot,
       ),
   ],
+);
+
+Supplier supplierFromRow(SupplierRow r) => Supplier(
+  id: r.id,
+  businessId: r.businessId,
+  name: r.name,
+  phone: r.phone,
+  address: r.address,
+  notes: r.notes,
+  status: r.status,
+  createdAt: r.createdAt.toUtc(),
+  updatedAt: r.updatedAt.toUtc(),
+);
+
+PurchaseOrder purchaseOrderFromView(PurchaseOrderView v) => PurchaseOrder(
+  id: v.header.id,
+  businessId: v.header.businessId,
+  orderNumber: v.header.orderNumber,
+  supplierId: v.header.supplierId,
+  supplierName: v.supplier.name,
+  status: v.header.status,
+  notes: v.header.notes,
+  createdBy: v.header.createdBy,
+  receivedAt: v.header.receivedAt?.toUtc(),
+  receivedTransactionId: v.header.receivedTransactionId,
+  createdAt: v.header.createdAt.toUtc(),
+  updatedAt: v.header.updatedAt.toUtc(),
+  items: [
+    for (final i in v.items)
+      PurchaseOrderItem(
+        id: i.item.id,
+        productId: i.item.productId,
+        productName: i.product.name,
+        unit: i.product.unit,
+        quantity: i.item.quantity,
+        unitCost: i.item.unitCost,
+      ),
+  ],
+);
+
+ProductBatch batchFromView(BatchView v) => ProductBatch(
+  id: v.batch.id,
+  businessId: v.batch.businessId,
+  productId: v.batch.productId,
+  productName: v.product.name,
+  unit: v.product.unit,
+  batchCode: v.batch.batchCode,
+  expiryDate: v.batch.expiryDate.toUtc(),
+  quantity: v.batch.quantity,
+  unitCost: v.batch.unitCost,
+  createdAt: v.batch.createdAt.toUtc(),
+  updatedAt: v.batch.updatedAt.toUtc(),
 );

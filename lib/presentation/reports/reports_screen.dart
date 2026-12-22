@@ -14,10 +14,15 @@ import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inventory_summary.dart';
 import 'package:stokflow/domain/entities/product.dart';
+import 'package:stokflow/domain/entities/product_batch.dart';
 import 'package:stokflow/domain/entities/stock_transaction.dart';
 import 'package:stokflow/presentation/catalog/catalog_providers.dart';
 import 'package:stokflow/presentation/history/history_providers.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
+
+final _reportsBatchesProvider = StreamProvider.autoDispose<List<ProductBatch>>(
+  (ref) => ref.watch(batchRepositoryProvider).watchBatches(onlyPositive: true),
+);
 
 enum _ExportRange { all, today, last7Days, last30Days }
 
@@ -225,6 +230,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
     final loadedTx = txPreviewAsync.value;
     final txCount = loadedTx?.length ?? 0;
+    final batches = ref.watch(_reportsBatchesProvider).value ?? const <ProductBatch>[];
+    final now = clock.now();
+    final expiredBatchCount = batches.where((b) => b.isExpired(now)).length;
+    final soonBatchCount = batches.where((b) => b.isExpiringSoon(now)).length;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -278,6 +287,50 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           ),
                           onPressed: () => context.push(AppRoutes.stockOpname),
                           child: const Text('Opname', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (expiredBatchCount > 0 || soonBatchCount > 0) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    key: const Key('reports-batch-expiry-alert'),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: expiredBatchCount > 0 ? AppColors.errorTint : AppColors.pendingTint,
+                      borderRadius: BorderRadius.circular(kCardRadius),
+                      border: Border.all(
+                        color: (expiredBatchCount > 0 ? AppColors.error : AppColors.pending).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.event_busy_outlined,
+                          size: 18,
+                          color: expiredBatchCount > 0 ? AppColors.error : AppColors.pendingText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '$expiredBatchCount batch kedaluwarsa · $soonBatchCount segera <=30 hari.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: expiredBatchCount > 0 ? AppColors.error : AppColors.pendingText,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('reports-open-batches'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            foregroundColor: expiredBatchCount > 0 ? AppColors.error : AppColors.pendingText,
+                          ),
+                          onPressed: () => context.push(AppRoutes.batches),
+                          child: const Text('FEFO', style: TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ],
                     ),

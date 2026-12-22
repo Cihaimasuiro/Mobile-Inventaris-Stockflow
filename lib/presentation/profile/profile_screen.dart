@@ -425,16 +425,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           session.canViewAuditLogs ||
                           session.canManageStaff ||
                           session.canManageProducts ||
-                          session.canRunStockOpname) ...[
+                          session.canManageSuppliers ||
+                          session.canManageBatches ||
+                          session.canRunStockOpname ||
+                          session.isSuperAdmin) ...[
                         const SizedBox(height: 24),
                         const _SectionHeading('OPERASIONAL & LAPORAN'),
                         const SizedBox(height: 8),
                         _OperationsSection(
                           onOpenReports: session.canExportReports ? () => context.push(AppRoutes.reports) : null,
                           onOpenOpname: session.canRunStockOpname ? () => context.push(AppRoutes.stockOpname) : null,
+                          onOpenBatches: session.canManageBatches ? () => context.push(AppRoutes.batches) : null,
+                          onOpenSuppliers: session.canManageSuppliers ? () => context.push(AppRoutes.suppliers) : null,
+                          onOpenPo: session.canManageSuppliers ? () => context.push(AppRoutes.purchaseOrders) : null,
                           onOpenCategories: session.canManageProducts ? () => context.push(AppRoutes.categories) : null,
                           onOpenStaff: session.canManageStaff ? () => context.push(AppRoutes.staff) : null,
                           onOpenAuditLogs: session.canViewAuditLogs ? () => context.push(AppRoutes.auditLogs) : null,
+                          onOpenAdmin: session.isSuperAdmin ? () => context.push(AppRoutes.admin) : null,
                         ),
                       ],
                       const SizedBox(height: 24),
@@ -975,16 +982,24 @@ class _OperationsSection extends StatelessWidget {
   const _OperationsSection({
     this.onOpenReports,
     this.onOpenOpname,
+    this.onOpenBatches,
+    this.onOpenSuppliers,
+    this.onOpenPo,
     this.onOpenCategories,
     this.onOpenStaff,
     this.onOpenAuditLogs,
+    this.onOpenAdmin,
   });
 
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenOpname;
+  final VoidCallback? onOpenBatches;
+  final VoidCallback? onOpenSuppliers;
+  final VoidCallback? onOpenPo;
   final VoidCallback? onOpenCategories;
   final VoidCallback? onOpenStaff;
   final VoidCallback? onOpenAuditLogs;
+  final VoidCallback? onOpenAdmin;
 
   @override
   Widget build(BuildContext context) {
@@ -1004,6 +1019,30 @@ class _OperationsSection extends StatelessWidget {
           label: 'Stock Opname Terpandu',
           subtitle: 'Hitung stok fisik & sesuaikan selisih otomatis',
           onTap: onOpenOpname!,
+        ),
+      if (onOpenBatches != null)
+        (
+          key: const Key('profile-open-batches'),
+          icon: Icons.event_available_outlined,
+          label: 'Batch & Kedaluwarsa (FEFO)',
+          subtitle: 'Pantau tanggal kedaluwarsa & urutan keluar FEFO',
+          onTap: onOpenBatches!,
+        ),
+      if (onOpenSuppliers != null)
+        (
+          key: const Key('profile-open-suppliers'),
+          icon: Icons.local_shipping_outlined,
+          label: 'Supplier & Pemasok',
+          subtitle: 'Kelola kontak pemasok & riwayat pasokan toko',
+          onTap: onOpenSuppliers!,
+        ),
+      if (onOpenPo != null)
+        (
+          key: const Key('profile-open-po'),
+          icon: Icons.receipt_long_outlined,
+          label: 'Purchase Order (PO)',
+          subtitle: 'Buat PO & terima barang langsung ke stok masuk',
+          onTap: onOpenPo!,
         ),
       if (onOpenCategories != null)
         (
@@ -1028,6 +1067,14 @@ class _OperationsSection extends StatelessWidget {
           label: 'Jejak Audit Aktivitas',
           subtitle: 'Riwayat perubahan produk, staf & transaksi',
           onTap: onOpenAuditLogs!,
+        ),
+      if (onOpenAdmin != null)
+        (
+          key: const Key('profile-open-admin'),
+          icon: Icons.admin_panel_settings_outlined,
+          label: 'Konsol Super Admin',
+          subtitle: 'Dashboard platform, status bisnis, akun & log global',
+          onTap: onOpenAdmin!,
         ),
     ];
 

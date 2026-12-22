@@ -55,6 +55,9 @@ class AuthSession {
 
   bool get isStaff => role == UserRole.staff;
 
+  /// Super Admin platform (PRD Fase 3: FR-27..FR-34).
+  bool get isSuperAdmin => role == UserRole.superAdmin;
+
   /// Owner/Admin selalu boleh melihat harga modal; STAFF mengikuti izin `can_view_cost_price` (default `false`).
   bool get canViewCostPrice => role != UserRole.staff || (canViewCostPriceOverride ?? false);
 
@@ -75,6 +78,12 @@ class AuthSession {
 
   /// Stock Opname terpandu khusus Owner/Admin (PRD Fase 3A).
   bool get canRunStockOpname => role != UserRole.staff;
+
+  /// Kelola Supplier & Purchase Order khusus Owner/Admin (PRD Fase 3B).
+  bool get canManageSuppliers => role != UserRole.staff;
+
+  /// Kelola pencatatan Batch & Kedaluwarsa khusus Owner/Admin (PRD Fase 3B).
+  bool get canManageBatches => role != UserRole.staff;
 
   AuthSession copyWith({
     String? userName,

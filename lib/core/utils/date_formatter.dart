@@ -6,6 +6,12 @@ String _two(int n) => n.toString().padLeft(2, '0');
 
 String _clock(DateTime local) => '${_two(local.hour)}:${_two(local.minute)}';
 
+/// `18 Nov 2026` (tanggal pendek tanpa jam, dipakai untuk tanggal kedaluwarsa batch).
+String formatShortDate(DateTime moment) {
+  final l = moment.toLocal();
+  return '${l.day} ${_months[l.month - 1]} ${l.year}';
+}
+
 /// `18 Nov 2026, 09:43` (waktu lokal HP). Tanpa `intl` locale init supaya aman di tes dan offline.
 String formatFullDateTime(DateTime moment) {
   final l = moment.toLocal();

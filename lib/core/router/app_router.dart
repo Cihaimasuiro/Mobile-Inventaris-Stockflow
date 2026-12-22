@@ -5,10 +5,12 @@ import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/presentation/admin/super_admin_screen.dart';
 import 'package:stokflow/presentation/audit/audit_log_screen.dart';
 import 'package:stokflow/presentation/auth/auth_screen.dart';
 import 'package:stokflow/presentation/auth/forgot_password_screen.dart';
 import 'package:stokflow/presentation/auth/otp_verification_screen.dart';
+import 'package:stokflow/presentation/batches/batch_expiry_screen.dart';
 import 'package:stokflow/presentation/catalog/add_product_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
 import 'package:stokflow/presentation/catalog/product_detail_screen.dart';
@@ -22,6 +24,8 @@ import 'package:stokflow/presentation/scanner/scanner_screen.dart';
 import 'package:stokflow/presentation/shared/app_shell.dart';
 import 'package:stokflow/presentation/shared/stokflow_logo.dart';
 import 'package:stokflow/presentation/staff/staff_management_screen.dart';
+import 'package:stokflow/presentation/suppliers/purchase_order_screen.dart';
+import 'package:stokflow/presentation/suppliers/supplier_management_screen.dart';
 import 'package:stokflow/presentation/transactions/transaction_cart_screen.dart';
 
 /// Semua route aplikasi StokFlow UMKM MVP (Layar 01 sampai 08 & Profil).
@@ -37,6 +41,10 @@ abstract final class AppRoutes {
   static const String auditLogs = '/audit-logs';
   static const String staff = '/staff';
   static const String categories = '/categories';
+  static const String suppliers = '/suppliers';
+  static const String purchaseOrders = '/purchase-orders';
+  static const String batches = '/batches';
+  static const String admin = '/admin';
   static const String stockOpname = '/stock-opname';
   static const String scan = '/scan';
   static const String newProduct = '/products/new';
@@ -111,6 +119,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootKey,
         builder: (_, _) => const CategoryManagementScreen(),
       ),
+      GoRoute(
+        path: AppRoutes.suppliers,
+        parentNavigatorKey: rootKey,
+        builder: (_, _) => const SupplierManagementScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.purchaseOrders,
+        parentNavigatorKey: rootKey,
+        builder: (_, _) => const PurchaseOrderScreen(),
+      ),
+      GoRoute(path: AppRoutes.batches, parentNavigatorKey: rootKey, builder: (_, _) => const BatchExpiryScreen()),
+      GoRoute(path: AppRoutes.admin, parentNavigatorKey: rootKey, builder: (_, _) => const SuperAdminScreen()),
       GoRoute(path: AppRoutes.stockOpname, parentNavigatorKey: rootKey, builder: (_, _) => const StockOpnameScreen()),
       GoRoute(
         path: AppRoutes.scan,
