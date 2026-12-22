@@ -140,11 +140,41 @@ class SyncEngine {
     }
   }
 
+  /// Memverifikasi server & database sedang sehat sebelum mengisolasi atau mengkarantina item HTTP 500.
+  /// Error 401/403 tetap diteruskan agar status sesi/bisnis ditangani [run].
+  Future<bool> _isServerHealthy() async {
+    try {
+      await _remote.pull(since: clock.now().toUtc());
+      return true;
+    } on NetworkException {
+      return false;
+    }
+  }
+
+  void _recordIsolatedServerError({
+    required String key,
+    required String id,
+    required NetworkException error,
+    required StackTrace stackTrace,
+    required Map<String, PushItemResult> resolved,
+  }) {
+    final count = (_serverErrorCounts[key] ?? 0) + 1;
+    if (count >= maxConsecutiveServerErrors) {
+      _serverErrorCounts.remove(key);
+      _errorReporter?.record(source: ErrorSource.sync, error: error, stackTrace: stackTrace, context: 'sync_5xx_$key');
+      resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
+    } else {
+      _serverErrorCounts[key] = count;
+    }
+  }
+
   Future<Map<String, PushItemResult>> _isolateProductServerErrors(
     List<(ProductRow, ProductPush)> batch,
     NetworkException error,
     StackTrace stackTrace,
   ) async {
+    if (!await _isServerHealthy()) return const {};
+
     final resolved = <String, PushItemResult>{};
     final failedIds = <String>[];
     if (batch.length > 1) {
@@ -158,31 +188,15 @@ class SyncEngine {
           failedIds.add(row.id);
         }
       }
-      if (resolved.isNotEmpty) {
-        for (final id in failedIds) {
-          resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
-        }
-        return resolved;
-      }
+      // Semua item dalam batch multi-item gagal HTTP 500 -> indikasi outage tulis di server,
+      // jangan karantina data sehat; biarkan PENDING agar terunggah otomatis saat pulih.
+      if (resolved.isEmpty) return const {};
     } else {
       failedIds.add(batch.single.$1.id);
     }
 
     for (final id in failedIds) {
-      final key = 'product:$id';
-      final count = (_serverErrorCounts[key] ?? 0) + 1;
-      if (count >= maxConsecutiveServerErrors) {
-        _serverErrorCounts.remove(key);
-        _errorReporter?.record(
-          source: ErrorSource.sync,
-          error: error,
-          stackTrace: stackTrace,
-          context: 'sync_5xx_$key',
-        );
-        resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
-      } else {
-        _serverErrorCounts[key] = count;
-      }
+      _recordIsolatedServerError(key: 'product:$id', id: id, error: error, stackTrace: stackTrace, resolved: resolved);
     }
     return resolved;
   }
@@ -251,6 +265,8 @@ class SyncEngine {
     NetworkException error,
     StackTrace stackTrace,
   ) async {
+    if (!await _isServerHealthy()) return const {};
+
     final resolved = <String, PushItemResult>{};
     final failedIds = <String>[];
     if (payload.length > 1) {
@@ -264,31 +280,15 @@ class SyncEngine {
           failedIds.add(tx.id);
         }
       }
-      if (resolved.isNotEmpty) {
-        for (final id in failedIds) {
-          resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
-        }
-        return resolved;
-      }
+      // Semua transaksi dalam batch multi-item gagal HTTP 500 -> indikasi outage tulis di server,
+      // biarkan seluruh transaksi tetap PENDING.
+      if (resolved.isEmpty) return const {};
     } else {
       failedIds.add(payload.single.id);
     }
 
     for (final id in failedIds) {
-      final key = 'tx:$id';
-      final count = (_serverErrorCounts[key] ?? 0) + 1;
-      if (count >= maxConsecutiveServerErrors) {
-        _serverErrorCounts.remove(key);
-        _errorReporter?.record(
-          source: ErrorSource.sync,
-          error: error,
-          stackTrace: stackTrace,
-          context: 'sync_5xx_$key',
-        );
-        resolved[id] = PushItemResult.failed(id, 'SERVER_ERROR');
-      } else {
-        _serverErrorCounts[key] = count;
-      }
+      _recordIsolatedServerError(key: 'tx:$id', id: id, error: error, stackTrace: stackTrace, resolved: resolved);
     }
     return resolved;
   }

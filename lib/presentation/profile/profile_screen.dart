@@ -195,7 +195,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
     try {
-      final result = await ref.read(appUpdateCheckerProvider).checkForUpdate();
+      final checker = ref.read(appUpdateCheckerProvider);
+      final result = await checker.checkForUpdate();
       if (!mounted) return;
       setState(() => _checkingUpdate = false);
       if (!result.hasUpdate || result.latest == null) {
@@ -204,8 +205,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       }
 
       final info = result.latest!;
-      final isIos = defaultTargetPlatform == TargetPlatform.iOS;
-      final preferredUrl = (isIos ? info.iosDownloadUrl : info.androidDownloadUrl) ?? info.releaseUrl;
+      final preferredUrl = info.preferredDownloadUrl(
+        isIos: defaultTargetPlatform == TargetPlatform.iOS,
+        isAndroidArm32: checker.isAndroidArm32,
+      );
       final notesPreview = info.notesMarkdown.length > 260
           ? '${info.notesMarkdown.substring(0, 259).trimRight()}…'
           : info.notesMarkdown;

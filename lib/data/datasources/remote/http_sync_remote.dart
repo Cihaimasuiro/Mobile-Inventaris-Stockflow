@@ -66,12 +66,9 @@ class HttpSyncRemote implements SyncRemote {
     }
 
     if (serverErroredUpdateIds.isNotEmpty) {
-      // Jika ada item lain yang berhasil direspons server, 5xx hanya terjadi pada item tertentu (poison pill).
-      if (results.isNotEmpty) {
-        for (final id in serverErroredUpdateIds) {
-          results.add(PushItemResult.failed(id, 'SERVER_ERROR'));
-        }
-      } else {
+      // Jika item lain di siklus ini berhasil, biarkan item 500 tetap PENDING (tidak di-ack)
+      // agar SyncEngine yang memverifikasi kesehatan server & menghitung kegagalan beruntun.
+      if (results.isEmpty) {
         throw lastServerError!;
       }
     }
@@ -80,111 +77,64 @@ class HttpSyncRemote implements SyncRemote {
   }
 
   Future<List<PushItemResult>> _pushCreatedProducts(List<ProductPush> created) async {
-    Future<List<PushItemResult>> send(List<ProductPush> batch) async {
-      final response = await guardApi(
-        () => _dio.post<Map<String, dynamic>>(
-          '/sync/push',
-          data: {
-            'products': [
-              for (final p in batch)
-                {
-                  'id': p.id,
-                  'sku_barcode': ?p.skuBarcode,
-                  'name': p.name,
-                  'unit': p.unit,
-                  'cost_price': p.costPrice,
-                  'selling_price': p.sellingPrice,
-                  'current_stock': p.initialStock,
-                  'status': p.status.wire,
-                  'created_at': p.createdAt.toUtc().toIso8601String(),
-                  'updated_at': p.updatedAt.toUtc().toIso8601String(),
-                },
-            ],
-            'transactions': const <Object>[],
-          },
-        ),
-      );
-      return _parsePushResults(response.data, entity: 'product', syncedKey: 'synced_product_ids');
-    }
-
-    try {
-      return await send(created);
-    } on NetworkException catch (e) {
-      if (!e.isServerError || created.length <= 1) rethrow;
-      // Isolasi item bermasalah: kirim satu per satu agar item sehat di batch yang sama tetap tersinkron.
-      final results = <PushItemResult>[];
-      final failedIds = <String>[];
-      for (final item in created) {
-        try {
-          results.addAll(await send([item]));
-        } on NetworkException catch (inner) {
-          if (!inner.isServerError) rethrow;
-          failedIds.add(item.id);
-        }
-      }
-      if (results.isEmpty) rethrow;
-      for (final id in failedIds) {
-        results.add(PushItemResult.failed(id, 'SERVER_ERROR'));
-      }
-      return results;
-    }
+    final response = await guardApi(
+      () => _dio.post<Map<String, dynamic>>(
+        '/sync/push',
+        data: {
+          'products': [
+            for (final p in created)
+              {
+                'id': p.id,
+                'sku_barcode': ?p.skuBarcode,
+                'name': p.name,
+                'unit': p.unit,
+                'cost_price': p.costPrice,
+                'selling_price': p.sellingPrice,
+                'current_stock': p.initialStock,
+                'status': p.status.wire,
+                'created_at': p.createdAt.toUtc().toIso8601String(),
+                'updated_at': p.updatedAt.toUtc().toIso8601String(),
+              },
+          ],
+          'transactions': const <Object>[],
+        },
+      ),
+    );
+    return _parsePushResults(response.data, entity: 'product', syncedKey: 'synced_product_ids');
   }
 
   @override
   Future<List<PushItemResult>> pushTransactions(List<TransactionPush> transactions) async {
     if (transactions.isEmpty) return const [];
 
-    Future<List<PushItemResult>> send(List<TransactionPush> batch) async {
-      final response = await guardApi(
-        () => _dio.post<Map<String, dynamic>>(
-          '/sync/push',
-          data: {
-            'products': const <Object>[],
-            'transactions': [
-              for (final t in batch)
-                {
-                  'id': t.id,
-                  'transaction_number': t.number,
-                  'type': t.type.wire,
-                  'notes': ?t.notes,
-                  'transaction_at': t.transactionAt.toUtc().toIso8601String(),
-                  'items': [
-                    for (final i in t.items)
-                      {
-                        'id': i.id,
-                        'product_id': i.productId,
-                        'quantity': i.quantity,
-                        'unit_cost_snapshot': i.unitCostSnapshot,
-                      },
-                  ],
-                },
-            ],
-          },
-        ),
-      );
-      return _parsePushResults(response.data, entity: 'transaction', syncedKey: 'synced_transaction_ids');
-    }
-
-    try {
-      return await send(transactions);
-    } on NetworkException catch (e) {
-      if (!e.isServerError || transactions.length <= 1) rethrow;
-      final results = <PushItemResult>[];
-      final failedIds = <String>[];
-      for (final tx in transactions) {
-        try {
-          results.addAll(await send([tx]));
-        } on NetworkException catch (inner) {
-          if (!inner.isServerError) rethrow;
-          failedIds.add(tx.id);
-        }
-      }
-      if (results.isEmpty) rethrow;
-      for (final id in failedIds) {
-        results.add(PushItemResult.failed(id, 'SERVER_ERROR'));
-      }
-      return results;
-    }
+    final response = await guardApi(
+      () => _dio.post<Map<String, dynamic>>(
+        '/sync/push',
+        data: {
+          'products': const <Object>[],
+          'transactions': [
+            for (final t in transactions)
+              {
+                'id': t.id,
+                'transaction_number': t.number,
+                'type': t.type.wire,
+                'notes': ?t.notes,
+                'transaction_at': t.transactionAt.toUtc().toIso8601String(),
+                'items': [
+                  for (final i in t.items)
+                    {
+                      'id': i.id,
+                      'product_id': i.productId,
+                      'quantity': i.quantity,
+                      'unit_cost_snapshot': i.unitCostSnapshot,
+                    },
+                ],
+              },
+          ],
+        },
+      ),
+    );
+    return _parsePushResults(response.data, entity: 'transaction', syncedKey: 'synced_transaction_ids');
   }
 
   @override

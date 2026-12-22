@@ -35,7 +35,8 @@ class _FakeUpdateAdapter implements HttpClientAdapter {
 
 String _sampleManifest({
   int buildNumber = 3,
-  String androidUrl = 'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app.apk',
+  String androidUrl = 'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app-arm64.apk',
+  String? androidArm32Url = 'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app-armeabi-v7a.apk',
 }) => jsonEncode({
   'schema_version': 1,
   'app_id': 'com.stokflow.stokflow',
@@ -46,7 +47,19 @@ String _sampleManifest({
   'prerelease': true,
   'release_url': 'https://github.com/org/repo/releases/tag/v0.1.0-beta.3',
   'notes_markdown': 'Perbaikan sinkronisasi dan performa.',
-  'android': {'file': 'app.apk', 'download_url': androidUrl, 'sha256': 'abc123', 'size_bytes': 12345},
+  'android': {
+    'file': 'app-arm64.apk',
+    'download_url': androidUrl,
+    'sha256': 'abc123',
+    'size_bytes': 12345,
+    if (androidArm32Url != null)
+      'arm32': {
+        'file': 'app-armeabi-v7a.apk',
+        'download_url': androidArm32Url,
+        'sha256': 'arm32sha',
+        'size_bytes': 11111,
+      },
+  },
   'ios': {
     'file': 'app.ipa',
     'download_url': 'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app.ipa',
@@ -99,14 +112,46 @@ void main() {
 
   test('menolak URL unduhan non-HTTPS dan melempar NetworkException pada 503', () async {
     final info = HttpAppUpdateChecker.parseManifest(
-      jsonDecode(_sampleManifest(androidUrl: 'http://insecure.example/app.apk')) as Map<String, dynamic>,
+      jsonDecode(
+        _sampleManifest(
+          androidUrl: 'http://insecure.example/app-arm64.apk',
+          androidArm32Url: 'http://insecure.example/app-arm32.apk',
+        ),
+      ) as Map<String, dynamic>,
     );
     expect(info.androidDownloadUrl, isNull);
+    expect(info.androidArm32DownloadUrl, isNull);
 
     final adapter = _FakeUpdateAdapter(status: 503, body: 'Unavailable');
     final dio = Dio(BaseOptions(responseType: ResponseType.plain))..httpClientAdapter = adapter;
     final checker = HttpAppUpdateChecker(currentBuildNumber: 2, dio: dio);
 
     await expectLater(checker.checkForUpdate(), throwsA(isA<NetworkException>()));
+  });
+
+  test('memilih tautan APK armeabi-v7a untuk Android 32-bit dan jatuh balik ke releaseUrl jika tidak ada', () {
+    final withArm32 = HttpAppUpdateChecker.parseManifest(jsonDecode(_sampleManifest()) as Map<String, dynamic>);
+    expect(withArm32.androidArm32Sha256, 'arm32sha');
+    expect(
+      withArm32.preferredDownloadUrl(isIos: false, isAndroidArm32: true),
+      'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app-armeabi-v7a.apk',
+    );
+    expect(
+      withArm32.preferredDownloadUrl(isIos: false, isAndroidArm32: false),
+      'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app-arm64.apk',
+    );
+    expect(
+      withArm32.preferredDownloadUrl(isIos: true, isAndroidArm32: false),
+      'https://github.com/org/repo/releases/download/v0.1.0-beta.3/app.ipa',
+    );
+
+    final withoutArm32 = HttpAppUpdateChecker.parseManifest(
+      jsonDecode(_sampleManifest(androidArm32Url: null)) as Map<String, dynamic>,
+    );
+    // Perangkat 32-bit tidak pernah diberi APK 64-bit; jatuh balik aman ke halaman rilis.
+    expect(
+      withoutArm32.preferredDownloadUrl(isIos: false, isAndroidArm32: true),
+      'https://github.com/org/repo/releases/tag/v0.1.0-beta.3',
+    );
   });
 }

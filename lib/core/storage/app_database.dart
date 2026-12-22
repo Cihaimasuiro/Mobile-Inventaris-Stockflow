@@ -125,6 +125,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 7) {
         await migrator.addColumn(businesses, businesses.ownerName);
         await migrator.addColumn(businesses, businesses.profileEditedAt);
+        // Pengguna pra-v7 (termasuk v0.2.0) belum punya penanda `profile_edited_at`.
+        // Backfill agar nama/detail toko yang diubah sebelum upgrade tetap bertahan saat login ulang.
+        await customStatement('UPDATE businesses SET profile_edited_at = updated_at WHERE profile_edited_at IS NULL');
       }
     },
     beforeOpen: (details) async {

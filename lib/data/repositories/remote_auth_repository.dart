@@ -73,6 +73,18 @@ class RemoteAuthRepository implements AuthRepository {
       } else {
         final hasLocalEdit = existingBiz.profileEditedAt != null;
         final isOwner = stored.session.role != UserRole.staff;
+        if (hasLocalEdit && isOwner && existingBiz.ownerName == null && stored.session.userName.trim().isNotEmpty) {
+          // Backfill nama pemilik dari sesi v0.2.0 ke SQLite agar bertahan bila pengguna logout lalu login ulang.
+          await (_db.update(_db.businesses)..where((b) => b.id.equals(existingBiz.id))).write(
+            BusinessesCompanion(ownerName: Value(stored.session.userName)),
+          );
+        }
+        if (hasLocalEdit && isOwner && existingBiz.ownerName == null && stored.session.userName.trim().isNotEmpty) {
+          // Backfill nama pemilik dari sesi v0.2.0 ke SQLite agar bertahan bila pengguna logout lalu login ulang.
+          await (_db.update(_db.businesses)..where((b) => b.id.equals(existingBiz.id))).write(
+            BusinessesCompanion(ownerName: Value(stored.session.userName)),
+          );
+        }
         final hydrated = stored.session.copyWith(
           userName: (hasLocalEdit && isOwner && existingBiz.ownerName != null)
               ? existingBiz.ownerName!

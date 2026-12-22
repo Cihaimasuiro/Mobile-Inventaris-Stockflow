@@ -147,9 +147,11 @@ class _StubSyncRepository implements SyncRepository {
 }
 
 class _StubUpdateChecker implements AppUpdateChecker {
-  _StubUpdateChecker(this.result);
+  _StubUpdateChecker(this.result, {this.isAndroidArm32 = false});
 
   final AppUpdateCheckResult result;
+  @override
+  final bool isAndroidArm32;
   @override
   String get currentVersion => '0.1.0-beta.2';
   @override
@@ -477,6 +479,41 @@ void main() {
       expect(find.byKey(const Key('update-available-dialog')), findsOneWidget);
       expect(find.text('Pembaruan v0.1.0-rc.1 Tersedia'), findsOneWidget);
       expect(find.byKey(const Key('update-copy-link')), findsOneWidget);
+    });
+
+    testWidgets('perangkat Android 32-bit menampilkan tautan APK armeabi-v7a (bukan arm64)', (tester) async {
+      await _pumpProfile(
+        tester,
+        updateChecker: _StubUpdateChecker(
+          const AppUpdateCheckResult.available(
+            AppUpdateInfo(
+              tag: 'v0.3.0',
+              version: '0.3.0',
+              buildNumber: 5,
+              prerelease: false,
+              releaseUrl: 'https://github.com/org/repo/releases/tag/v0.3.0',
+              notesMarkdown: 'Dukungan Android 32-bit.',
+              androidDownloadUrl:
+                  'https://github.com/org/repo/releases/download/v0.3.0/StokFlow-v0.3.0-android-arm64.apk',
+              androidArm32DownloadUrl:
+                  'https://github.com/org/repo/releases/download/v0.3.0/StokFlow-v0.3.0-android-armeabi-v7a.apk',
+            ),
+          ),
+          isAndroidArm32: true,
+        ),
+      );
+
+      final checkBtn = find.byKey(const Key('profile-check-update'));
+      await tester.ensureVisible(checkBtn);
+      await tester.tap(checkBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('update-available-dialog')), findsOneWidget);
+      expect(
+        find.text('https://github.com/org/repo/releases/download/v0.3.0/StokFlow-v0.3.0-android-armeabi-v7a.apk'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('android-arm64.apk'), findsNothing);
     });
 
     testWidgets('menampilkan SnackBar bila sudah versi terbaru', (tester) async {

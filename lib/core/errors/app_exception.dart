@@ -81,7 +81,8 @@ final class UnauthorizedException extends AppException {
 final class NetworkException extends AppException {
   const NetworkException([super.message = 'Tidak ada koneksi internet.', this.isServerError = false]);
 
-  /// `true` saat server membalas HTTP 5xx (bukan perangkat offline/putus jaringan).
+  /// `true` khusus HTTP 500 (kandidat kegagalan record/payload).
+  /// HTTP 502/503/504/timeout selalu `false` agar diperlakukan sebagai gangguan jaringan sementara.
   final bool isServerError;
 }
 

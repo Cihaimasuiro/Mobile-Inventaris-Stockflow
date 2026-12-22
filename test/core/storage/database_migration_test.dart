@@ -1,10 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stokflow/core/constants/app_config.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
+import 'package:stokflow/core/network/dio_client.dart';
 import 'package:stokflow/core/storage/app_database.dart';
+import 'package:stokflow/core/storage/secure_session_store.dart';
 import 'package:stokflow/data/repositories/drift_audit_log_repository.dart';
 import 'package:stokflow/data/repositories/drift_batch_repository.dart';
 import 'package:stokflow/data/repositories/drift_category_repository.dart';
@@ -14,6 +19,7 @@ import 'package:stokflow/data/repositories/drift_staff_repository.dart';
 import 'package:stokflow/data/repositories/drift_super_admin_repository.dart';
 import 'package:stokflow/data/repositories/drift_supplier_repository.dart';
 import 'package:stokflow/data/repositories/drift_transaction_repository.dart';
+import 'package:stokflow/data/repositories/remote_auth_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
@@ -342,4 +348,205 @@ void main() {
     );
     expect(logs.every((l) => l.businessId == 'biz-1'), isTrue);
   });
+
+  test('upgrade v0.2.0 (skema v3) -> v7 mempertahankan nama toko & pemilik yang sudah diubah sebelum upgrade saat login ulang', () async {
+    final tempDir = await Directory.systemTemp.createTemp('stokflow_mig_v3_v7_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final dbFile = File('${tempDir.path}${Platform.pathSeparator}stokflow.sqlite');
+
+    // 1. Simulasikan DB v0.2.0 (schemaVersion == 3) tempat pengguna sudah mengubah nama toko.
+    final legacy = _LegacyV3Database(NativeDatabase(dbFile));
+    final editedAtIso = DateTime.utc(2026, 12, 21, 8, 30).toIso8601String();
+    await legacy.customStatement(
+      '''INSERT INTO businesses (id, code, name, business_type, address, logo_path, status, updated_at)
+           VALUES ('b-1', 'TMJ01', 'Toko Maju Berkah', 'grosir', 'Jl. Sudirman No. 9', '/local/logo.jpg', 'ACTIVE', ?)''',
+      [editedAtIso],
+    );
+    await legacy.close();
+
+    // 2. Upgrade ke AppDatabase v7.
+    final upgraded = AppDatabase(NativeDatabase(dbFile));
+    addTearDown(upgraded.close);
+
+    final bizRow = await upgraded.businessDao.getById('b-1');
+    expect(bizRow, isNotNull);
+    expect(bizRow!.name, 'Toko Maju Berkah');
+    expect(bizRow.profileEditedAt, isNotNull);
+
+    // 3. Sesi v0.2.0 yang masih login menyimpan nama pemilik hasil edit -> ter-backfill ke SQLite.
+    final store = InMemorySessionStore();
+    await store.save(
+      const StoredSession(
+        token: 'v020.jwt',
+        session: AuthSession(
+          userId: 'u-1',
+          userName: 'Budi Pemilik Baru',
+          businessId: 'b-1',
+          businessCode: 'TMJ01',
+          businessName: 'Toko Maju Berkah',
+          businessType: 'grosir',
+          address: 'Jl. Sudirman No. 9',
+          logoPath: '/local/logo.jpg',
+        ),
+      ),
+    );
+
+    final adapter = _StaticLoginAdapter({
+      'success': true,
+      'data': {
+        'token': 'fresh.jwt',
+        'user': {'id': 'u-1', 'name': 'Budi Lama Server', 'email': 'budi@toko.id', 'role': 'OWNER'},
+        'business': {
+          'id': 'b-1',
+          'code': 'TMJ01',
+          'name': 'Toko Maju Jaya',
+          'business_type': 'ritel',
+          'address': 'Jl. Merdeka 1',
+          'status': 'ACTIVE',
+        },
+      },
+    });
+    final config = AppConfig(
+      apiBaseUrl: 'https://api.test/api',
+      requestTimeout: const Duration(seconds: 5),
+      syncInterval: const Duration(seconds: 30),
+    );
+    late final RemoteAuthRepository authRepo;
+    final dio = createDio(config: config, readToken: () => authRepo.readToken(), adapter: adapter);
+    authRepo = RemoteAuthRepository(dio: dio, store: store, db: upgraded);
+    addTearDown(authRepo.dispose);
+
+    // Cold start setelah upgrade memulihkan sesi & mem-backfill ownerName.
+    final restored = await authRepo.watchSession().first;
+    expect(restored?.businessName, 'Toko Maju Berkah');
+    expect(restored?.userName, 'Budi Pemilik Baru');
+
+    // Logout lalu login ulang -> server mengembalikan nama lama, tetapi editan pra-upgrade tetap bertahan!
+    await authRepo.logout();
+    final relogged = await authRepo.login(identifier: 'budi@toko.id', password: 'Password123!');
+    expect(relogged.businessName, 'Toko Maju Berkah');
+    expect(relogged.userName, 'Budi Pemilik Baru');
+    expect(relogged.businessType, 'grosir');
+    expect(relogged.address, 'Jl. Sudirman No. 9');
+    expect(relogged.logoPath, '/local/logo.jpg');
+  });
+}
+
+/// Database helper yang menciptakan skema PERSIS v0.2.0 (`schemaVersion == 3`).
+class _LegacyV3Database extends GeneratedDatabase {
+  _LegacyV3Database(super.executor);
+
+  @override
+  int get schemaVersion => 3;
+
+  @override
+  Iterable<TableInfo<Table, Object?>> get allTables => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement('''
+        CREATE TABLE businesses (
+          id TEXT NOT NULL PRIMARY KEY,
+          code TEXT NOT NULL,
+          name TEXT NOT NULL,
+          business_type TEXT NULL,
+          address TEXT NULL,
+          logo_path TEXT NULL,
+          status TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE products (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          sku_barcode TEXT NULL,
+          name TEXT NOT NULL,
+          category TEXT NULL,
+          unit TEXT NOT NULL,
+          cost_price INTEGER NOT NULL DEFAULT 0 CHECK (cost_price >= 0),
+          selling_price INTEGER NOT NULL DEFAULT 0 CHECK (selling_price >= 0),
+          current_stock INTEGER NOT NULL DEFAULT 0 CHECK (current_stock >= 0),
+          status TEXT NOT NULL,
+          sync_status TEXT NOT NULL,
+          sync_error_code TEXT NULL,
+          last_synced_at TEXT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE stock_transactions (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          transaction_number TEXT NOT NULL,
+          type TEXT NOT NULL,
+          notes TEXT NULL,
+          created_by TEXT NOT NULL,
+          transaction_at TEXT NOT NULL,
+          sync_status TEXT NOT NULL,
+          sync_error_code TEXT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE stock_transaction_items (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          transaction_id TEXT NOT NULL REFERENCES stock_transactions(id),
+          product_id TEXT NOT NULL REFERENCES products(id),
+          quantity INTEGER NOT NULL CHECK (quantity >= 1),
+          unit_cost_snapshot INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_snapshot >= 0),
+          created_at TEXT NOT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_states (
+          business_id TEXT NOT NULL PRIMARY KEY REFERENCES businesses(id),
+          last_pull_server_time TEXT NULL,
+          last_sync_ok_at TEXT NULL
+        );
+      ''');
+      await customStatement('''
+        CREATE TABLE audit_logs (
+          id TEXT NOT NULL PRIMARY KEY,
+          business_id TEXT NOT NULL REFERENCES businesses(id),
+          actor_id TEXT NOT NULL,
+          actor_name TEXT NOT NULL,
+          actor_role TEXT NOT NULL,
+          action TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NULL,
+          summary TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      ''');
+    },
+  );
+}
+
+class _StaticLoginAdapter implements HttpClientAdapter {
+  _StaticLoginAdapter(this.loginBody);
+
+  final Map<String, dynamic> loginBody;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromString(
+      jsonEncode(loginBody),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
