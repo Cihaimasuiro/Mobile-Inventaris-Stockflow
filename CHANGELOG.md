@@ -8,6 +8,16 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Planned (Menuju `v1.0.0` & Fase 4)
+- Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
+- Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+
+---
+
+## [0.3.0-beta.1] - 2026-12-23
+
+Pra-rilis **Fase 3 Offline-First** (Build `5`) untuk uji coba di perangkat fisik: peringatan stok menipis, stock opname, cetak struk & label, supplier & purchase order, batch FEFO, ekspor Excel/PDF, serta sinkronisasi yang lebih tahan gangguan server.
+
 ### Added
 - **Feature Flags Layar Tanpa Backend (`AppConfig.featureFlags`):** layar yang belum memiliki endpoint backend produksi (`Lupa kata sandi?`, `Kelola Staf & Akses`, `Konsol Super Admin`) kini disembunyikan secara default pada build produksi (`lib/main.dart`) dan dapat diaktifkan instan via `--dart-define` (`ENABLE_OTP_AUTH`, `ENABLE_STAFF_MANAGEMENT`, `ENABLE_SUPER_ADMIN`) begitu endpoint server aktif.
 - **Dukungan Android 32-bit (`armeabi-v7a`) & Coverage Gate CI:** pipeline rilis (`.github/workflows/release.yml`) kini membangun dan menandatangani APK **64-bit (`arm64-v8a`)** sekaligus **32-bit (`armeabi-v7a`)** untuk HP Android *entry-level*, dan CI (`.github/workflows/ci.yml`) menegakkan batas minimum *line coverage* `>= 80%`.
@@ -31,10 +41,12 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - **Sinkronisasi Tidak Lagi Berulang Tiap ~2 Detik (`PullMergeDao`):** hasil pull yang sama dengan data lokal tidak ditulis ulang. Sebelumnya, selama ada data yang tertahan `PENDING` (mis. penjualan dari produk yang ditolak server), setiap pull memicu siklus sinkronisasi berikutnya sehingga boros baterai dan kuota.
 - **Modularisasi `ProfileScreen` & Sinkronisasi Dokumentasi:** `profile_screen.dart` dipecah menjadi 3 modul terpisah (`profile_screen.dart`, `edit_profile_sheet.dart`, `profile_sections.dart`); `AGENTS.md`, `CLAUDE.md`, `README.md`, dan `docs/UNIT_TESTING_REPORT.md` diselaraskan dengan kode aktual serta tautan Swagger `/api-docs` yang aktif.
 
-### Planned (Menuju `v1.0.0` & Fase 4)
-- Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
-- Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
-- Cetak label/struk Bluetooth thermal, manajemen Supplier & PO, serta Batch/Expired Date (FEFO).
+### Known Limitations
+- Data kategori, `min_stock`, supplier, purchase order, batch, jejak audit, dan edit profil toko hanya tersimpan di perangkat ini; backend produksi saat ini baru menyinkronkan akun, produk, dan transaksi.
+- Setelah upgrade dari `v0.2.0`, nama, jenis usaha, dan alamat toko selalu memakai data di perangkat; perubahan dari server tidak ditampilkan.
+- Stok masuk yang selalu dijawab HTTP 500 dapat tetap **Belum tersinkron** tanpa tombol **Coba lagi** selama tidak ada unggahan lain yang diterima server; penjualan produk itu ikut menunggu.
+- Jika satu jenis unggahan rusak di server sementara jenis lain berhasil, data yang sehat dapat ditandai gagal; tombol **Coba lagi** memulihkannya.
+- Setelah memasang rilis ini, APK universal dari build lokal tidak bisa dipasang di atasnya karena `versionCode` per arsitektur lebih tinggi.
 
 ---
 

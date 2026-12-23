@@ -90,8 +90,8 @@ Konfigurasi runtime diteruskan lewat `--dart-define` tanpa membundel file `.env`
 | `API_BASE_URL` | `https://stokflow-be.vercel.app/api` | URL REST API backend (wajib HTTPS, kecuali `localhost`, `127.0.0.1`, `10.0.2.2`) |
 | `REQUEST_TIMEOUT_MS` | `15000` | Batas waktu permintaan HTTP (milidetik) |
 | `OFFLINE_SYNC_INTERVAL_SEC` | `30` | Interval sinkronisasi otomatis latar belakang (detik) |
-| `APP_VERSION` | `0.2.0` | Versi tampilan aplikasi (otomatis disuntikkan pipeline rilis) |
-| `APP_BUILD_NUMBER` | `4` | Build number monotonik (`+BUILD`) untuk pemeriksaan pembaruan |
+| `APP_VERSION` | `0.3.0-beta.1` | Versi tampilan aplikasi (otomatis disuntikkan pipeline rilis) |
+| `APP_BUILD_NUMBER` | `5` | Build number monotonik (`+BUILD`) untuk pemeriksaan pembaruan |
 | `UPDATE_MANIFEST_URL` | `.../releases/latest/download/version.json` | URL manifest JSON CDN GitHub Releases |
 | `ENABLE_OTP_AUTH` | `false` | Aktifkan tautan Lupa Kata Sandi (`/forgot-password`) di build produksi setelah backend OTP aktif |
 | `ENABLE_STAFF_MANAGEMENT` | `false` | Aktifkan menu Kelola Staf (`/staff`) di build produksi setelah backend `/api/staff` aktif |
