@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -195,6 +197,47 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
     });
   }
 
+  /// Ada isian yang akan hilang bila layar ditutup. Barang bawaan dari scan yang belum diubah tidak
+  /// dihitung, karena cukup satu ketukan untuk membukanya lagi.
+  bool get _hasDraft {
+    if (_notesController.text.trim().isNotEmpty) return true;
+    final isUntouchedInitial = _cart.length == 1 && _cart[widget.initialProductId] == 1;
+    return _cart.isNotEmpty && !isUntouchedInitial;
+  }
+
+  /// Dipakai panah AppBar dan tombol kembali sistem.
+  Future<void> _requestLeave() async {
+    if (_submitting) return;
+    if (_hasDraft) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('cart-discard-dialog'),
+          title: const Text('Buang catatan ini?'),
+          content: const Text('Barang dan catatan yang sudah Anda isi belum disimpan dan akan hilang.'),
+          actions: [
+            TextButton(
+              key: const Key('cart-discard-no'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Lanjut Mencatat'),
+            ),
+            FilledButton(
+              key: const Key('cart-discard-yes'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.error,
+                minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Buang'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+    if (mounted) popOrGo(context, AppRoutes.home);
+  }
+
   Future<void> _submit(Map<String, Product> liveMap) async {
     final items = [for (final entry in _cart.entries) NewTransactionItem(productId: entry.key, quantity: entry.value)];
     final trimmedNotes = _notesController.text.trim();
@@ -254,12 +297,12 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
     final submitBase = _type == TransactionType.stockIn ? 'Simpan Barang Masuk' : 'Simpan Barang Keluar';
     final submitLabel = itemCount > 0 ? '$submitBase · $itemCount Item' : submitBase;
 
-    return Scaffold(
+    final screen = Scaffold(
       backgroundColor: AppColors.canvas,
       appBar: AppBar(
         backgroundColor: _type.color,
         foregroundColor: AppColors.white,
-        leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
+        leading: BackButton(onPressed: _requestLeave),
         titleSpacing: 0,
         title: const Text('Catat Transaksi', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
@@ -346,7 +389,7 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                         button: true,
                         label: 'Scan barcode barang',
                         child: Material(
-                          color: _type.color,
+                          color: _type.actionColor,
                           borderRadius: BorderRadius.circular(kRadius),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
@@ -408,9 +451,9 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                   minLines: 2,
                   maxLines: 3,
                   maxLength: kMaxNotesLength,
-                  decoration: const InputDecoration(
-                    hintText: 'Contoh: Penjualan harian toko tunai',
-                    counterStyle: TextStyle(fontSize: 11, color: AppColors.muted),
+                  decoration: InputDecoration(
+                    hintText: _type.isIn ? 'Contoh: Belanja stok dari supplier' : 'Contoh: Penjualan harian toko tunai',
+                    counterStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
                   ),
                 ),
               ],
@@ -428,7 +471,7 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
                 key: const Key('tx-submit'),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
-                  backgroundColor: _type.color,
+                  backgroundColor: _type.actionColor,
                   foregroundColor: AppColors.white,
                 ),
                 onPressed: _submitting ? null : () => _submit(liveMap),
@@ -438,6 +481,18 @@ class _TransactionCartScreenState extends ConsumerState<TransactionCartScreen> {
           ),
         ],
       ),
+    );
+
+    return ListenableBuilder(
+      listenable: _notesController,
+      builder: (_, child) => PopScope<Object?>(
+        canPop: !_hasDraft && !_submitting,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_requestLeave());
+        },
+        child: child!,
+      ),
+      child: screen,
     );
   }
 }
@@ -525,7 +580,7 @@ class _TypeSegmentedToggle extends StatelessWidget {
           selected: active,
           label: label,
           child: Material(
-            color: active ? value.color : AppColors.surfaceAlt,
+            color: active ? value.actionColor : AppColors.surfaceAlt,
             borderRadius: BorderRadius.circular(10),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -653,7 +708,7 @@ class _CartItemRow extends StatelessWidget {
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: atOutLimit ? AppColors.lineStrong : type.color,
+                    color: atOutLimit ? AppColors.lineStrong : type.actionColor,
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(Icons.add, size: 17, color: AppColors.white),
@@ -861,7 +916,7 @@ class _QuantityInputDialogState extends State<_QuantityInputDialog> {
           key: const Key('qty-dialog-save'),
           style: FilledButton.styleFrom(
             minimumSize: const Size(88, kMinTouchTarget),
-            backgroundColor: widget.type.color,
+            backgroundColor: widget.type.actionColor,
           ),
           onPressed: _confirm,
           child: const Text('Simpan'),

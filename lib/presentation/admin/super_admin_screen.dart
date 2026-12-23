@@ -188,9 +188,9 @@ class _SuperAdminScreenState extends ConsumerState<SuperAdminScreen> {
                         selected: _tab == item.t,
                         showCheckmark: false,
                         visualDensity: VisualDensity.compact,
-                        selectedColor: AppColors.primary,
+                        selectedColor: AppColors.primaryDark,
                         backgroundColor: AppColors.white,
-                        side: BorderSide(color: _tab == item.t ? AppColors.primary : AppColors.lineStrong),
+                        side: BorderSide(color: _tab == item.t ? AppColors.primaryDark : AppColors.lineStrong),
                         shape: const StadiumBorder(),
                         labelStyle: TextStyle(
                           fontSize: 12.5,

@@ -293,7 +293,7 @@ class SyncStatusSection extends StatelessWidget {
           key: const Key('profile-sync-now'),
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(50),
-            disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
+            disabledBackgroundColor: AppColors.primaryDark.withValues(alpha: 0.6),
             disabledForegroundColor: AppColors.white,
           ),
           onPressed: isSyncing ? null : onSyncNow,

@@ -261,8 +261,10 @@ void main() {
     expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
     expect(find.text('Simpan Barang Masuk · 1 Item'), findsOneWidget);
 
-    // Kembali ke Beranda.
+    // Kembali ke Beranda; keranjang berisi, jadi pengguna diminta memastikan dulu.
     await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cart-discard-yes')));
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
 

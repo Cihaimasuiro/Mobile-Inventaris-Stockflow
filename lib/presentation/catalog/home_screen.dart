@@ -355,7 +355,7 @@ class _HomeHeader extends StatelessWidget {
         ? 'Offline'
         : pendingTotal > 0
         ? '$pendingTotal Sync'
-        : 'Synced';
+        : 'Tersinkron';
 
     final dotColor = hasFailed
         ? AppColors.error
@@ -577,9 +577,9 @@ class _ArchivedToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = selected ? AppColors.primary : AppColors.white;
+    final bg = selected ? AppColors.primaryDark : AppColors.white;
     final fg = selected ? AppColors.white : AppColors.inkSoft;
-    final border = selected ? AppColors.primary : AppColors.lineStrong;
+    final border = selected ? AppColors.primaryDark : AppColors.lineStrong;
 
     return Semantics(
       button: true,
@@ -876,6 +876,9 @@ class _CatalogFilterChips extends StatelessWidget {
   final ValueChanged<ProductStockFilter> onStockFilterChanged;
   final VoidCallback onCategoryTap;
 
+  /// Bersama `MaterialTapTargetSize.padded` (48dp) menghasilkan area sentuh tepat [kMinTouchTarget].
+  static const _chipDensity = VisualDensity(horizontal: -2, vertical: -1);
+
   @override
   Widget build(BuildContext context) {
     Widget stockChip(Key key, String label, ProductStockFilter value) {
@@ -885,12 +888,12 @@ class _CatalogFilterChips extends StatelessWidget {
         label: Text(label),
         selected: selected,
         showCheckmark: false,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: const VisualDensity(horizontal: -2, vertical: -4),
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: _chipDensity,
         padding: const EdgeInsets.symmetric(horizontal: 6),
-        selectedColor: AppColors.primary,
+        selectedColor: AppColors.primaryDark,
         backgroundColor: AppColors.white,
-        side: BorderSide(color: selected ? AppColors.primary : AppColors.lineStrong),
+        side: BorderSide(color: selected ? AppColors.primaryDark : AppColors.lineStrong),
         shape: const StadiumBorder(),
         labelStyle: TextStyle(
           fontSize: 11.5,
@@ -904,7 +907,6 @@ class _CatalogFilterChips extends StatelessWidget {
     final catActive = selectedCategory != null;
     return Wrap(
       spacing: 6,
-      runSpacing: 4,
       children: [
         stockChip(const Key('catalog-stock-all'), 'Semua', ProductStockFilter.all),
         stockChip(const Key('catalog-stock-in'), 'Tersedia', ProductStockFilter.inStock),
@@ -918,14 +920,14 @@ class _CatalogFilterChips extends StatelessWidget {
         if (hasCategories)
           ActionChip(
             key: const Key('catalog-category-filter'),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: const VisualDensity(horizontal: -2, vertical: -4),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: _chipDensity,
             padding: const EdgeInsets.symmetric(horizontal: 6),
             avatar: Icon(Icons.label_outline, size: 13, color: catActive ? AppColors.white : AppColors.inkSoft),
             label: Text(selectedCategory ?? 'Kategori'),
             onPressed: onCategoryTap,
-            backgroundColor: catActive ? AppColors.primary : AppColors.white,
-            side: BorderSide(color: catActive ? AppColors.primary : AppColors.lineStrong),
+            backgroundColor: catActive ? AppColors.primaryDark : AppColors.white,
+            side: BorderSide(color: catActive ? AppColors.primaryDark : AppColors.lineStrong),
             shape: const StadiumBorder(),
             labelStyle: TextStyle(
               fontSize: 11.5,

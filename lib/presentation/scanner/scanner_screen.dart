@@ -588,7 +588,7 @@ class _CameraErrorView extends StatelessWidget {
               key: const Key('scanner-error-manual-input'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size(180, kControlHeight),
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.primaryDark,
                 foregroundColor: AppColors.white,
               ),
               onPressed: onManualInput,

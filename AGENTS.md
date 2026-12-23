@@ -55,7 +55,7 @@ Refer to [PRD Section 9 & 21–22](file:///e:/Github/Mobile-Inventaris-Stockflow
 5. **Transaction History**:
    - Newest first, filter by `ALL`/`STOCK_IN`/`STOCK_OUT`, local search, and date range presets.
 
-### ✅ Phase 2 & Phase 3 — Built on Mobile (`dev`, Drift v7 Offline-First):
+### ✅ Phase 2 & Phase 3 — Built on Mobile (Released in `v0.3.0`, Drift v8 Offline-First):
 - **Works with live server today:** Asset Reports & CSV/Excel/PDF export (`/reports`), Guided Stock Opname (`/stock-opname` → `STOCK_IN`/`STOCK_OUT`), Purchase Order Receive (`/purchase-orders` → `STOCK_IN`), Thermal Receipt (58mm/80mm PDF + ESC/POS) & Barcode Label PDF.
 - **Phone-only offline-first (awaiting backend endpoints):** Categories (`/categories`), Low Stock `min_stock`, Suppliers, Batch/FEFO (`/batches`), Audit Logs (`/audit-logs`), Store Logo & Local Profile Edits (preserved across re-login).
 - **Hidden in production by default via `FeatureFlags` (`--dart-define`) until backend ships:**

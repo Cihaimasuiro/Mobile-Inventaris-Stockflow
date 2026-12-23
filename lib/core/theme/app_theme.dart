@@ -70,6 +70,9 @@ ThemeData buildAppTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        // Teks putih di atas `primary` hanya berkontras 3,1:1; `primaryDark` memenuhi WCAG AA (4,6:1).
+        backgroundColor: AppColors.primaryDark,
+        foregroundColor: AppColors.white,
         elevation: 0,
         minimumSize: const Size.fromHeight(kControlHeight),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(kRadius)),

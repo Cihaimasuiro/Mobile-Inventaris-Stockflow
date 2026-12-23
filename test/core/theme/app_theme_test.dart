@@ -21,6 +21,11 @@ void main() {
     expect(theme.textButtonTheme.style!.minimumSize!.resolve({})!.height, greaterThanOrEqualTo(44));
   });
 
+  test('teks putih pada tombol utama memenuhi kontras WCAG AA (4,5:1)', () {
+    final background = theme.filledButtonTheme.style!.backgroundColor?.resolve({}) ?? theme.colorScheme.primary;
+    expect(1.05 / (background.computeLuminance() + 0.05), greaterThanOrEqualTo(4.5));
+  });
+
   test('latar aplikasi memakai kanvas abu muda dari mockup', () {
     expect(theme.scaffoldBackgroundColor, AppColors.canvas);
   });

@@ -137,9 +137,9 @@ class _BatchExpiryScreenState extends ConsumerState<BatchExpiryScreen> {
                             selected: _filter == item.f,
                             showCheckmark: false,
                             visualDensity: VisualDensity.compact,
-                            selectedColor: AppColors.primary,
+                            selectedColor: AppColors.primaryDark,
                             backgroundColor: AppColors.white,
-                            side: BorderSide(color: _filter == item.f ? AppColors.primary : AppColors.lineStrong),
+                            side: BorderSide(color: _filter == item.f ? AppColors.primaryDark : AppColors.lineStrong),
                             shape: const StadiumBorder(),
                             labelStyle: TextStyle(
                               fontSize: 12,
