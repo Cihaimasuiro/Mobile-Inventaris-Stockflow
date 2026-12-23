@@ -8,6 +8,16 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Planned (Menuju `v1.0.0` & Fase 4)
+- Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
+- Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+
+---
+
+## [0.3.0-beta.2] - 2026-12-23
+
+Pra-rilis kedua **Fase 3** (Build `6`): perbaikan dari uji coba `v0.3.0-beta.1` di HP fisik. Bisa dipasang langsung di atas `v0.2.0` atau `v0.3.0-beta.1` tanpa uninstall.
+
 ### Added
 - **Pemberitahuan Saat Server Menolak Kiriman (`SyncStatusLine`, Profil Bisnis):** bila server terjangkau tetapi menolak semua kiriman (HTTP 500), aplikasi kini menampilkan "Server belum menerima N data. Data tetap aman di HP." beserta tombol **Coba lagi**, bukan sekadar "menunggu sinkron".
 
@@ -17,9 +27,12 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 - **Update Terputus Tidak Lagi Merusak Database (`AppDatabase`):** seluruh migrasi kini berjalan dalam satu transaksi, sehingga update yang terhenti di tengah jalan (HP mati, penyimpanan penuh) diulang dari awal saat aplikasi dibuka lagi.
 - **Kategori Ganda untuk Huruf Beraksen (`CategoryDao`):** nama seperti "Éclair" kini dikenali sebagai kategori yang sama tanpa membedakan huruf besar/kecil.
 
-### Planned (Menuju `v1.0.0` & Fase 4)
-- Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
-- Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+### Known Limitations
+- Simpan produk, stok masuk/keluar, dan sinkronisasi setelah offline baru diuji otomatis, belum di HP fisik.
+- Data kategori, `min_stock`, supplier, purchase order, batch, jejak audit, dan edit profil toko hanya tersimpan di perangkat ini; backend produksi saat ini baru menyinkronkan akun, produk, dan transaksi.
+- Setelah upgrade dari `v0.2.0`, nama, jenis usaha, dan alamat toko selalu memakai data di perangkat; perubahan dari server tidak ditampilkan.
+- Jika satu jenis unggahan rusak di server sementara jenis lain berhasil, data yang sehat dapat ditandai gagal; tombol **Coba lagi** memulihkannya.
+- Bila sinyal hilang saat aplikasi menunggu mencoba lagi, pesan "Server belum menerima…" bisa bertahan sampai percobaan berikutnya (hingga sekitar 6 menit). Data tetap aman di HP.
 
 ---
 
