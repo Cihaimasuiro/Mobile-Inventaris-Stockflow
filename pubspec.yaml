@@ -1,7 +1,7 @@
 name: stokflow
 description: "StokFlow UMKM - aplikasi mobile inventaris offline-first (MVP Fase 1)."
 publish_to: 'none'
-version: 0.2.0+4
+version: 0.3.0+5
 
 environment:
   sdk: ^3.14.0
