@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:stokflow/core/utils/uuid_generator.dart';
 // enums.dart dan enum_converters.dart dibutuhkan kode generated (app_database.g.dart)
 // untuk tipe kolom enum.
 import 'package:stokflow/domain/entities/enums.dart';
@@ -39,6 +40,7 @@ part 'app_database.g.dart';
 /// v4: `products.min_stock` + `staff_members` | v5: `categories` + `products.category_id` + `staff_members.can_view_cost_price`
 /// v6: `suppliers`, `purchase_orders`, `purchase_order_items`, `product_batches` (FEFO), `platform_accounts` + `businesses.deactivated_*`
 /// v7: `businesses.owner_name` + `businesses.profile_edited_at` (preservasi edit profil lokal saat login ulang).
+/// v8: tanpa perubahan skema; mengisi `categories` dari kategori yang sudah dipakai produk.
 @DriftDatabase(
   tables: [
     Businesses,
@@ -78,12 +80,14 @@ class AppDatabase extends _$AppDatabase {
   factory AppDatabase.open() => AppDatabase(driftDatabase(name: 'stokflow'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) => migrator.createAll(),
-    onUpgrade: (migrator, from, to) async {
+    // Satu transaksi termasuk penanda versi: bila HP mati di tengah upgrade, semua langkah batal dan
+    // diulang dari awal, bukan gagal selamanya karena kolomnya sudah terlanjur ada.
+    onUpgrade: (migrator, from, to) => transaction(() async {
       if (from < 2) {
         await migrator.addColumn(products, products.category);
         await migrator.createIndex(ixProductsCategory);
@@ -129,9 +133,49 @@ class AppDatabase extends _$AppDatabase {
         // Backfill agar nama/detail toko yang diubah sebelum upgrade tetap bertahan saat login ulang.
         await customStatement('UPDATE businesses SET profile_edited_at = updated_at WHERE profile_edited_at IS NULL');
       }
-    },
+      if (from < 8) await _backfillCategoriesFromProducts();
+      await customStatement('PRAGMA user_version = $to');
+    }),
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Kategori produk sebelum v5 hanya teks di `products.category`, sehingga layar Kelola Kategori
+  /// kosong setelah upgrade. Buat satu baris per nama (case-insensitive) per bisnis lalu tautkan
+  /// produknya. SQL mentah dipakai agar migrasi ini tidak ikut berubah bersama definisi tabel.
+  Future<void> _backfillCategoriesFromProducts() async {
+    const ids = UuidV4Generator();
+    String keyOf(QueryRow row, String nameColumn) =>
+        '${row.read<String>('business_id')}|${row.read<String>(nameColumn).trim().toLowerCase()}';
+
+    final existing = await customSelect('SELECT id, business_id, name FROM categories').get();
+    final idByKey = {for (final row in existing) keyOf(row, 'name'): row.read<String>('id')};
+
+    final used = await customSelect(
+      'SELECT business_id, category, MIN(created_at) AS first_used FROM products '
+      "WHERE category IS NOT NULL AND TRIM(category) <> '' "
+      'GROUP BY business_id, category ORDER BY first_used, category',
+    ).get();
+    for (final row in used) {
+      final businessId = row.read<String>('business_id');
+      final category = row.read<String>('category');
+      if (category.trim().isEmpty) continue; // TRIM SQLite hanya membuang spasi, bukan tab/baris baru.
+      final key = keyOf(row, 'category');
+      var id = idByKey[key];
+      if (id == null) {
+        id = ids.newId();
+        idByKey[key] = id;
+        final firstUsed = row.read<String>('first_used');
+        await customStatement(
+          'INSERT INTO categories (id, business_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+          [id, businessId, category.trim(), firstUsed, firstUsed],
+        );
+      }
+      await customStatement(
+        'UPDATE products SET category_id = ? WHERE business_id = ? AND category = ? AND category_id IS NULL',
+        [id, businessId, category],
+      );
+    }
+  }
 }

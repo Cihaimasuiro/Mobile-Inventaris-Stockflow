@@ -20,11 +20,14 @@ class CategoryDao extends DatabaseAccessor<AppDatabase> with _$CategoryDaoMixin 
   Future<CategoryRow?> getById(String businessId, String id) =>
       (select(categories)..where((c) => c.businessId.equals(businessId) & c.id.equals(id))).getSingleOrNull();
 
-  Future<CategoryRow?> findByName(String businessId, String name, {String? exceptId}) {
-    final q = select(categories)
-      ..where((c) => c.businessId.equals(businessId) & c.name.lower().equals(name.trim().toLowerCase()));
-    if (exceptId != null) q.where((c) => c.id.equals(exceptId).not());
-    return (q..limit(1)).getSingleOrNull();
+  /// Dibandingkan di Dart karena `lower()` SQLite hanya mengenal huruf ASCII ("É" tidak menjadi "é").
+  Future<CategoryRow?> findByName(String businessId, String name, {String? exceptId}) async {
+    final wanted = name.trim().toLowerCase();
+    final rows = await (select(categories)..where((c) => c.businessId.equals(businessId))).get();
+    for (final row in rows) {
+      if (row.id != exceptId && row.name.trim().toLowerCase() == wanted) return row;
+    }
+    return null;
   }
 
   Future<void> insertRow(CategoriesCompanion row) => into(categories).insert(row);

@@ -11,6 +11,12 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 ### Added
 - **Pemberitahuan Saat Server Menolak Kiriman (`SyncStatusLine`, Profil Bisnis):** bila server terjangkau tetapi menolak semua kiriman (HTTP 500), aplikasi kini menampilkan "Server belum menerima N data. Data tetap aman di HP." beserta tombol **Coba lagi**, bukan sekadar "menunggu sinkron".
 
+### Fixed
+- **Harga Terpotong di Beranda (`ProductTile`):** harga jual kini tampil paling depan pada baris produk, sehingga yang terpotong di layar sempit adalah barcode atau kategori, bukan harganya.
+- **Daftar Kategori Kosong Setelah Update (migrasi Drift v8):** layar **Kelola Kategori Produk** kini otomatis terisi kategori yang sudah dipakai produk, baik saat update dari `v0.2.0` maupun dari `v0.3.0-beta.1`, tanpa menggandakan kategori yang sudah dibuat.
+- **Update Terputus Tidak Lagi Merusak Database (`AppDatabase`):** seluruh migrasi kini berjalan dalam satu transaksi, sehingga update yang terhenti di tengah jalan (HP mati, penyimpanan penuh) diulang dari awal saat aplikasi dibuka lagi.
+- **Kategori Ganda untuk Huruf Beraksen (`CategoryDao`):** nama seperti "Éclair" kini dikenali sebagai kategori yang sama tanpa membedakan huruf besar/kecil.
+
 ### Planned (Menuju `v1.0.0` & Fase 4)
 - Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
 - Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.

@@ -138,12 +138,12 @@ void main() {
     );
     await v1.close();
 
-    // 2. Buka file yang sama dengan AppDatabase v7 -> memicu onUpgrade(1 -> 7).
+    // 2. Buka file yang sama dengan AppDatabase v8 -> memicu onUpgrade(1 -> 8).
     final v2 = AppDatabase(NativeDatabase(dbFile));
     addTearDown(v2.close);
 
     final userVersion = (await v2.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version');
-    expect(userVersion, 7);
+    expect(userVersion, 8);
 
     // Pastikan kolom businesses.logo_path tersedia dan data bisnis v1 tetap utuh.
     final migratedBiz = await v2.businessDao.getById('biz-1');
@@ -429,6 +429,144 @@ void main() {
     expect(relogged.businessType, 'grosir');
     expect(relogged.address, 'Jl. Sudirman No. 9');
     expect(relogged.logoPath, '/local/logo.jpg');
+  });
+
+  group('v8 mengisi daftar kategori dari produk yang sudah ada', () {
+    const at = '2026-12-21T08:30:00.000Z';
+
+    Future<File> tempDb() async {
+      final dir = await Directory.systemTemp.createTemp('stokflow_mig_v8_');
+      addTearDown(() => dir.delete(recursive: true));
+      return File('${dir.path}${Platform.pathSeparator}stokflow.sqlite');
+    }
+
+    Future<void> addBusiness(GeneratedDatabase db, String id) => db.customStatement(
+      "INSERT INTO businesses (id, code, name, status, updated_at) VALUES (?, ?, 'Toko', 'ACTIVE', ?)",
+      [id, id, at],
+    );
+
+    Future<void> addProduct(
+      GeneratedDatabase db,
+      String id,
+      String businessId,
+      String? category, {
+      String status = 'ACTIVE',
+    }) => db.customStatement(
+      '''INSERT INTO products (id, business_id, name, category, unit, cost_price, selling_price, current_stock, status, sync_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'pack', 10, 20, 5, ?, 'SYNCED', ?, ?)''',
+      [id, businessId, id, category, status, at, at],
+    );
+
+    test('upgrade v0.2.0: satu kategori per nama per toko, produk tertaut dan datanya utuh', () async {
+      final file = await tempDb();
+      final legacy = _LegacyV3Database(NativeDatabase(file));
+      await addBusiness(legacy, 'b-1');
+      await addBusiness(legacy, 'b-2');
+      await addProduct(legacy, 'p-1', 'b-1', 'Rumah Tangga');
+      await addProduct(legacy, 'p-2', 'b-1', 'rumah tangga ');
+      await addProduct(legacy, 'p-3', 'b-1', 'hhg', status: 'ARCHIVED');
+      await addProduct(legacy, 'p-4', 'b-1', null);
+      await addProduct(legacy, 'p-5', 'b-1', ' \t\n');
+      await addProduct(legacy, 'p-6', 'b-2', 'hhg');
+      await legacy.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+
+      final first = await db.categoryDao.watchList('b-1').first;
+      expect(first.map((c) => c.name), ['hhg', 'Rumah Tangga']);
+      final second = await db.categoryDao.watchList('b-2').first;
+      expect(second.map((c) => c.name), ['hhg']);
+      expect(second.single.id, isNot(first.first.id));
+
+      Future<ProductRow> product(String id, [String business = 'b-1']) async =>
+          (await db.productDao.getById(business, id))!;
+      expect((await product('p-1')).categoryId, first.last.id);
+      expect((await product('p-2')).categoryId, first.last.id);
+      expect((await product('p-3')).categoryId, first.first.id);
+      expect((await product('p-6', 'b-2')).categoryId, second.single.id);
+      expect((await product('p-4')).categoryId, isNull);
+      expect((await product('p-5')).categoryId, isNull);
+
+      final untouched = await product('p-1');
+      expect(untouched.category, 'Rumah Tangga');
+      expect(untouched.currentStock, 5);
+      expect(untouched.syncStatus, SyncStatus.synced);
+      expect(untouched.updatedAt.toUtc(), DateTime.parse(at));
+    });
+
+    test('upgrade yang gagal di tengah jalan dibatalkan utuh dan berhasil saat dicoba lagi', () async {
+      final file = await tempDb();
+      final legacy = _LegacyV3Database(NativeDatabase(file));
+      await addBusiness(legacy, 'b-1');
+      await addProduct(legacy, 'p-1', 'b-1', 'hhg');
+      // Penghalang buatan: langkah v6 gagal membuat indeks ini SETELAH kolom v4-v6 ditambahkan.
+      await legacy.customStatement('CREATE INDEX ix_platform_accounts_business ON products (id)');
+      await legacy.close();
+
+      final interrupted = AppDatabase(NativeDatabase(file));
+      await expectLater(interrupted.categoryDao.watchList('b-1').first, throwsA(anything));
+      await interrupted.close();
+
+      final repair = _LegacyV3Database(NativeDatabase(file));
+      await repair.customStatement('DROP INDEX ix_platform_accounts_business');
+      await repair.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      expect((await db.categoryDao.watchList('b-1').first).map((c) => c.name), ['hhg']);
+      expect((await db.productDao.getById('b-1', 'p-1'))!.currentStock, 5);
+    });
+
+    test('kategori non-ASCII hasil upgrade tidak digandakan saat produknya disimpan ulang', () async {
+      final file = await tempDb();
+      final legacy = _LegacyV3Database(NativeDatabase(file));
+      await addBusiness(legacy, 'b-1');
+      await addProduct(legacy, 'p-1', 'b-1', 'Éclair');
+      await legacy.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      const session = AuthSession(
+        userId: 'u-1',
+        userName: 'Budi',
+        businessId: 'b-1',
+        businessCode: 'b-1',
+        businessName: 'Toko',
+      );
+      await DriftProductRepository(db, session).update(
+        'p-1',
+        const ProductInput(name: 'p-1', unit: 'pack', costPrice: 10, sellingPrice: 25, category: 'Éclair'),
+      );
+
+      expect((await db.categoryDao.watchList('b-1').first).map((c) => c.name), ['Éclair']);
+      await expectLater(
+        DriftCategoryRepository(db, session).createCategory('éCLAIR'),
+        throwsA(isA<ConflictException>()),
+      );
+    });
+
+    test('upgrade v0.3.0-beta.1: kategori yang sudah dibuat tidak digandakan', () async {
+      final file = await tempDb();
+      final beta = AppDatabase(NativeDatabase(file));
+      await addBusiness(beta, 'b-1');
+      await addProduct(beta, 'p-1', 'b-1', 'minuman');
+      await addProduct(beta, 'p-2', 'b-1', 'Sembako');
+      await beta.customStatement(
+        "INSERT INTO categories (id, business_id, name, created_at, updated_at) VALUES ('c-1', 'b-1', 'Minuman', ?, ?)",
+        [at, at],
+      );
+      await beta.customStatement('PRAGMA user_version = 7');
+      await beta.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+
+      final rows = await db.categoryDao.watchList('b-1').first;
+      expect(rows.map((c) => c.name), ['Minuman', 'Sembako']);
+      expect(rows.first.id, 'c-1');
+      expect((await db.productDao.getById('b-1', 'p-1'))!.categoryId, 'c-1');
+    });
   });
 }
 
