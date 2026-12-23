@@ -19,12 +19,15 @@ class _StubSyncRepository implements SyncRepository {
 
   final SyncSummary summary;
   int retryCalls = 0;
+  int syncCalls = 0;
 
   @override
   Stream<SyncSummary> watchSummary() => Stream.value(summary);
 
   @override
-  Future<void> syncNow() async {}
+  Future<void> syncNow() async {
+    syncCalls++;
+  }
 
   @override
   Future<void> retryFailed() async {
@@ -169,6 +172,69 @@ void main() {
       await tester.tap(find.byKey(const Key('sync-retry')));
       await tester.pumpAndSettle();
       expect(stubs.sync.retryCalls, 1);
+    });
+
+    testWidgets('server menolak semua kiriman: pesan jelas dan Coba lagi langsung menyinkronkan', (tester) async {
+      final stubs = await _pumpBanner(tester, const SyncSummary(pendingCount: 2, serverRejecting: true));
+
+      expect(find.text('Server belum menerima 2 data. Data tetap aman di HP.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('sync-retry')));
+      await tester.pumpAndSettle();
+      expect(stubs.sync.syncCalls, 1);
+      expect(stubs.sync.retryCalls, 0, reason: 'tidak ada baris FAILED yang perlu diubah');
+    });
+
+    testWidgets('selama sinkronisasi berjalan tombol menampilkan Mencoba... dan nonaktif', (tester) async {
+      for (final summary in const [
+        SyncSummary(pendingCount: 2, serverRejecting: true, isSyncing: true),
+        SyncSummary(failedCount: 1, isSyncing: true),
+      ]) {
+        await _pumpBanner(tester, summary);
+
+        expect(find.text('Mencoba...'), findsOneWidget);
+        expect(tester.widget<TextButton>(find.byKey(const Key('sync-retry'))).onPressed, isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('pesan server menolak muat di layar 320dp dengan target sentuh 44dp', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await _pumpBanner(tester, const SyncSummary(pendingCount: 1250, serverRejecting: true));
+
+      expect(tester.takeException(), isNull);
+      final button = tester.getSize(find.byKey(const Key('sync-retry')));
+      expect(button.width, greaterThanOrEqualTo(44));
+      expect(button.height, greaterThanOrEqualTo(44));
+    });
+
+    testWidgets('offline didahulukan dari penolakan server', (tester) async {
+      await _pumpBanner(tester, const SyncSummary(pendingCount: 2, isOffline: true, serverRejecting: true));
+
+      expect(find.text('Offline. 2 data akan dikirim saat online.'), findsOneWidget);
+      expect(find.byKey(const Key('sync-retry')), findsNothing);
+    });
+
+    testWidgets('server menolak dan ada data gagal: tetap memakai pesan dan aksi data gagal', (tester) async {
+      final stubs = await _pumpBanner(
+        tester,
+        const SyncSummary(pendingCount: 1, failedCount: 2, serverRejecting: true),
+      );
+
+      expect(find.text('1 menunggu sinkron • 2 gagal'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sync-retry')));
+      await tester.pumpAndSettle();
+      expect(stubs.sync.retryCalls, 1);
+    });
+
+    testWidgets('tidak ada data menunggu: penolakan server terakhir tidak ditampilkan', (tester) async {
+      await _pumpBanner(tester, const SyncSummary(initialPullDone: true, serverRejecting: true));
+
+      expect(find.byKey(const Key('sync-status-line')), findsNothing);
     });
   });
 

@@ -8,6 +8,9 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+- **Pemberitahuan Saat Server Menolak Kiriman (`SyncStatusLine`, Profil Bisnis):** bila server terjangkau tetapi menolak semua kiriman (HTTP 500), aplikasi kini menampilkan "Server belum menerima N data. Data tetap aman di HP." beserta tombol **Coba lagi**, bukan sekadar "menunggu sinkron".
+
 ### Planned (Menuju `v1.0.0` & Fase 4)
 - Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
 - Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.

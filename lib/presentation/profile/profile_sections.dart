@@ -178,6 +178,9 @@ class SyncStatusSection extends StatelessWidget {
     if (s.failedCount > 0) {
       return (label: 'Gagal sinkron', dot: AppColors.error, text: AppColors.error);
     }
+    if (s.serverRejecting && s.pendingCount > 0) {
+      return (label: 'Menunggu server', dot: AppColors.pending, text: AppColors.pendingText);
+    }
     if (s.pendingCount > 0) {
       return (label: 'Menunggu sinkron', dot: AppColors.pending, text: AppColors.ink);
     }
