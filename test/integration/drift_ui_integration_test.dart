@@ -298,7 +298,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('sync-status-line')), findsNothing);
-      expect(find.text('Synced'), findsOneWidget);
+      expect(find.text('Tersinkron'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
       expect(h.server.stockOf(created.id), 12);
       expect(h.server.transactions.length, 2);

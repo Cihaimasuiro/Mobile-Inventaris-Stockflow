@@ -15,7 +15,7 @@
 - **Phase 2 (Built on Mobile; Partial Backend Support):**
   - Reports (`/reports`), CSV/Excel/PDF export, RBAC UI/repo, Audit Logs (`/audit-logs`), Edit Store Profile + Local Logo, Categories (`/categories`), OTP & Password Reset (`/verify-otp`, `/forgot-password`), Staff Management (`/staff`).
   - **Feature Flags (Production Default OFF for Unbacked Screens):** `ENABLE_OTP_AUTH=false` (`Lupa kata sandi?`), `ENABLE_STAFF_MANAGEMENT=false` (`/staff`), and `ENABLE_SUPER_ADMIN=false` (`/admin`) stay hidden in production builds (`lib/main.dart`) until matching backend endpoints ship (live API currently exposes 15 MVP endpoints).
-- **Phase 3 (Built on `dev`, Unreleased; Offline-First):**
+- **Phase 3 (Released in `v0.3.0`; Offline-First):**
   - Low Stock Alerts (`min_stock`), Guided Stock Opname (`/stock-opname`, syncs via standard `STOCK_IN`/`STOCK_OUT`), Thermal Receipt (58mm/80mm PDF + ESC/POS) & Barcode Labels (50×30mm PDF), Suppliers & Purchase Orders (`/suppliers`, `/purchase-orders`, atomic `STOCK_IN` on receive), Batch/FEFO (`/batches`), Super Admin Console (`/admin`, feature-flagged).
 - **Phase 4 (NOT Started — Do NOT Implement Without Explicit Request):**
   - ❌ Multi-Warehouse / Multi-Branch & Inter-Branch Stock Transfer

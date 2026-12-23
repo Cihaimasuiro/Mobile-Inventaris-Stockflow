@@ -456,7 +456,7 @@ class _ModeTabs extends StatelessWidget {
                 heightFactor: 1,
                 child: DecoratedBox(
                   key: const Key('auth-mode-pill'),
-                  decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(999)),
+                  decoration: BoxDecoration(color: AppColors.primaryDark, borderRadius: BorderRadius.circular(999)),
                 ),
               ),
             ),

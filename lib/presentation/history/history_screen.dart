@@ -628,9 +628,9 @@ class _FilterBar extends StatelessWidget {
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
         onSelected: (_) => onChanged(value),
-        selectedColor: AppColors.primary,
+        selectedColor: AppColors.primaryDark,
         backgroundColor: AppColors.white,
-        side: BorderSide(color: isSelected ? AppColors.primary : AppColors.lineStrong),
+        side: BorderSide(color: isSelected ? AppColors.primaryDark : AppColors.lineStrong),
         shape: const StadiumBorder(),
         labelStyle: TextStyle(
           fontSize: 12.5,
@@ -657,8 +657,8 @@ class _FilterBar extends StatelessWidget {
           ),
           label: Text(dateLabel),
           onPressed: onDateTap,
-          backgroundColor: hasDateFilter ? AppColors.primary : AppColors.white,
-          side: BorderSide(color: hasDateFilter ? AppColors.primary : AppColors.lineStrong),
+          backgroundColor: hasDateFilter ? AppColors.primaryDark : AppColors.white,
+          side: BorderSide(color: hasDateFilter ? AppColors.primaryDark : AppColors.lineStrong),
           shape: const StadiumBorder(),
           labelStyle: TextStyle(
             fontSize: 12.5,

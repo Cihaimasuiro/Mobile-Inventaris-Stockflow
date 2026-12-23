@@ -356,9 +356,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                         selected: _exportFormat == fmt,
                         showCheckmark: false,
                         visualDensity: VisualDensity.compact,
-                        selectedColor: AppColors.primary,
+                        selectedColor: AppColors.primaryDark,
                         backgroundColor: AppColors.white,
-                        side: BorderSide(color: _exportFormat == fmt ? AppColors.primary : AppColors.lineStrong),
+                        side: BorderSide(color: _exportFormat == fmt ? AppColors.primaryDark : AppColors.lineStrong),
                         shape: const StadiumBorder(),
                         labelStyle: TextStyle(
                           fontSize: 12,
@@ -401,9 +401,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           selected: _txRange == preset,
                           showCheckmark: false,
                           visualDensity: VisualDensity.compact,
-                          selectedColor: AppColors.primary,
+                          selectedColor: AppColors.primaryDark,
                           backgroundColor: AppColors.white,
-                          side: BorderSide(color: _txRange == preset ? AppColors.primary : AppColors.lineStrong),
+                          side: BorderSide(color: _txRange == preset ? AppColors.primaryDark : AppColors.lineStrong),
                           shape: const StadiumBorder(),
                           labelStyle: TextStyle(
                             fontSize: 12,

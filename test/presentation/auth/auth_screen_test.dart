@@ -151,7 +151,7 @@ void main() {
       final activePillAlign = tester.widget<AnimatedAlign>(find.byKey(const Key('auth-mode-pill-align')));
       final activePill = tester.widget<DecoratedBox>(find.byKey(const Key('auth-mode-pill')));
       expect(activePillAlign.alignment, Alignment.centerLeft);
-      expect((activePill.decoration as BoxDecoration).color, AppColors.primary);
+      expect((activePill.decoration as BoxDecoration).color, AppColors.primaryDark);
     });
 
     testWidgets('submit kosong menampilkan kesalahan per field dan tidak memanggil server', (tester) async {

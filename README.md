@@ -13,17 +13,17 @@ Aplikasi mobile inventaris barang untuk pelaku UMKM berbasis **Flutter (Android 
 
 ---
 
-## Status Fitur (Rilis `v0.2.0` vs Cabang `dev`)
+## Status Fitur (Rilis `v0.3.0`)
 
 Dibangun mengikuti prinsip **YAGNI & Zero Over-Engineering** agar pencatatan stok toko/gudang tetap cepat (`< 0,5` detik pencarian lokal, `< 15` detik pencatatan transaksi):
 
-| Modul | Rilis `v0.2.0` (`main`) & Cabang `dev` | Dukungan Backend Live (15 Endpoint) |
+| Modul | Fitur di Aplikasi | Dukungan Backend Live (15 Endpoint) |
 |---|---|---|
 | **Otentikasi & Profil Toko** | Register, Login, Logout (peringatan antrean lokal), edit profil & logo toko lokal (bertahan saat login ulang), proteksi RBAC `OWNER`/`STAFF` | Auth MVP aktif. OTP/Reset Password (`/forgot-password`), Staf (`/staff`), dan Super Admin (`/admin`) disembunyikan di build produksi lewat *feature flag* hingga endpoint backend tersedia |
 | **Master Produk & Katalog** | Tambah, edit, arsip lunak & *unarchive*, kategori relasional (`/categories`), `min_stock` & filter Menipis, scan barcode kamera (`mobile_scanner`) | Produk CRUD & sync aktif. Kategori & `min_stock` tersimpan lokal (tidak terhapus saat sync) |
 | **Transaksi, Opname & PO** | `STOCK_IN` & `STOCK_OUT` multi-item (anti-stok-minus, `unit_cost_snapshot`), *Stock Opname* (`/stock-opname`), Supplier & Purchase Order (`/suppliers`, `/purchase-orders`) | Transaksi, Opname, dan Terima PO otomatis sinkron stok via `/api/sync/push` |
 | **Batch FEFO, Cetak & Laporan** | Pelacakan Batch & Kedaluwarsa FEFO (`/batches`), cetak Struk Thermal 58/80mm (PDF & ESC/POS) & Label Barcode 50×30mm, Laporan Aset & ekspor CSV/Excel/PDF, Jejak Audit | Laporan & ekspor berjalan 100% dari SQLite lokal; cetak thermal & barcode berjalan *pure Dart* tanpa SDK native rentan |
-| **Offline-First & Keandalan** | Drift SQLite (migrasi teruji `v1 → v8`), auto-sync `connectivity_plus`, isolasi HTTP 5xx *poison pill*, pagination `cursor`, cek pembaruan `version.json`, diagnostik ter-sanitasi | Penuh — termasuk rilis Android 64-bit (`arm64-v8a`) & 32-bit (`armeabi-v7a`) mulai rilis berikutnya |
+| **Offline-First & Keandalan** | Drift SQLite (migrasi teruji `v1 → v8`), auto-sync `connectivity_plus`, isolasi HTTP 5xx *poison pill*, pagination `cursor`, cek pembaruan `version.json`, diagnostik ter-sanitasi | Penuh — termasuk rilis Android 64-bit (`arm64-v8a`) & 32-bit (`armeabi-v7a`) sejak `v0.3.0` |
 
 ---
 
@@ -31,7 +31,7 @@ Dibangun mengikuti prinsip **YAGNI & Zero Over-Engineering** agar pencatatan sto
 
 Artefak rilis resmi tersedia di halaman [GitHub Releases](https://github.com/Cihaimasuiro/Mobile-Inventaris-Stockflow/releases):
 
-- **Android (64-bit & 32-bit):** `StokFlow-<tag>-android-arm64.apk` (perangkat modern) dan `StokFlow-<tag>-android-armeabi-v7a.apk` (HP Android budget 32-bit, mulai rilis berikutnya) — ditandatangani dengan upload keystore tetap (`signed_with_release_key: true` pada rilis stabil) agar update menimpa aplikasi lama tanpa kehilangan data SQLite lokal.
+- **Android (64-bit & 32-bit):** `StokFlow-<tag>-android-arm64.apk` (perangkat modern) dan `StokFlow-<tag>-android-armeabi-v7a.apk` (HP Android budget 32-bit, sejak `v0.3.0`) — ditandatangani dengan upload keystore tetap (`signed_with_release_key: true` pada rilis stabil) agar update menimpa aplikasi lama tanpa kehilangan data SQLite lokal.
 - **iOS (Pilot):** `StokFlow-<tag>-ios-unsigned.ipa` — dibangun dengan Xcode 26+ (pasang via Sideloadly/AltStore hingga distribusi TestFlight/App Store pada `v1.0.0`).
 - **Verifikasi Integritas:** Bandingkan checksum berkas dengan `SHA256SUMS.txt` dari halaman rilis yang sama:
   ```bash
@@ -39,7 +39,7 @@ Artefak rilis resmi tersedia di halaman [GitHub Releases](https://github.com/Cih
   sha256sum -c SHA256SUMS.txt
 
   # Windows PowerShell
-  Get-FileHash .\StokFlow-v0.2.0-android-arm64.apk -Algorithm SHA256
+  Get-FileHash .\StokFlow-v0.3.0-android-arm64.apk -Algorithm SHA256
   ```
 
 ---
@@ -90,8 +90,8 @@ Konfigurasi runtime diteruskan lewat `--dart-define` tanpa membundel file `.env`
 | `API_BASE_URL` | `https://stokflow-be.vercel.app/api` | URL REST API backend (wajib HTTPS, kecuali `localhost`, `127.0.0.1`, `10.0.2.2`) |
 | `REQUEST_TIMEOUT_MS` | `15000` | Batas waktu permintaan HTTP (milidetik) |
 | `OFFLINE_SYNC_INTERVAL_SEC` | `30` | Interval sinkronisasi otomatis latar belakang (detik) |
-| `APP_VERSION` | `0.3.0-beta.2` | Versi tampilan aplikasi (otomatis disuntikkan pipeline rilis) |
-| `APP_BUILD_NUMBER` | `6` | Build number monotonik (`+BUILD`) untuk pemeriksaan pembaruan |
+| `APP_VERSION` | `0.3.0` | Versi tampilan aplikasi (otomatis disuntikkan pipeline rilis) |
+| `APP_BUILD_NUMBER` | `7` | Build number monotonik (`+BUILD`) untuk pemeriksaan pembaruan |
 | `UPDATE_MANIFEST_URL` | `.../releases/latest/download/version.json` | URL manifest JSON CDN GitHub Releases |
 | `ENABLE_OTP_AUTH` | `false` | Aktifkan tautan Lupa Kata Sandi (`/forgot-password`) di build produksi setelah backend OTP aktif |
 | `ENABLE_STAFF_MANAGEMENT` | `false` | Aktifkan menu Kelola Staf (`/staff`) di build produksi setelah backend `/api/staff` aktif |

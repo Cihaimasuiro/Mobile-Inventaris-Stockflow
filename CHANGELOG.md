@@ -14,6 +14,41 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [0.3.0] - 2026-12-23
+
+Rilis stabil **Fase 3** (Build `7`). Bisa dipasang langsung di atas `v0.2.0`, `v0.3.0-beta.1`, atau `v0.3.0-beta.2` tanpa uninstall dan tanpa kehilangan data. Rincian teknis ada di catatan `0.3.0-beta.1` dan `0.3.0-beta.2`.
+
+### Added
+- **Peringatan Stok Menipis:** batas stok minimum per produk, filter **Menipis** di Beranda, dan ringkasan di Laporan.
+- **Stock Opname Terpandu:** hitung stok fisik, lalu selisihnya dicatat otomatis sebagai stok masuk atau keluar.
+- **Supplier & Purchase Order:** simpan kontak pemasok, buat pesanan, dan **Terima Barang** langsung ke stok.
+- **Batch & Kedaluwarsa (FEFO):** barang yang paling dekat kedaluwarsa dikurangi lebih dulu saat stok keluar.
+- **Cetak Struk & Label Barcode:** struk 58mm/80mm dan label 50×30mm.
+- **Kelola Kategori Produk** serta **ekspor laporan ke CSV, Excel, dan PDF**.
+- **Pemberitahuan Saat Server Menolak Kiriman:** pesan yang jelas beserta tombol **Coba lagi**.
+- **APK Android 32-bit (`armeabi-v7a`)** untuk HP *entry-level*.
+
+### Fixed
+- Harga jual tampil utuh di Beranda pada layar sempit.
+- Daftar kategori otomatis terisi dari produk yang sudah ada setelah update.
+- Update yang terputus di tengah jalan diulang dengan aman saat aplikasi dibuka lagi.
+- Satu data yang ditolak server tidak lagi menahan sinkronisasi data lain, dan sinkronisasi tidak lagi berulang tiap ~2 detik.
+- Penjualan tidak lagi ditandai gagal hanya karena stok masuknya belum diterima server.
+- Perubahan profil toko di HP bertahan setelah keluar dan masuk kembali.
+- Menekan kembali saat keranjang masih berisi kini meminta konfirmasi, sehingga catatan tidak hilang tanpa sengaja.
+- Tombol filter di Beranda lebih besar dan mudah disentuh, dan warna tombol utama lebih gelap agar mudah dibaca.
+- Contoh catatan pada Barang Masuk dan status "Tersinkron" di Beranda kini memakai istilah yang tepat.
+
+### Known Limitations
+- Di HP fisik (Galaxy A14) baru diuji: update dari versi sebelumnya, tampilan layar utama, dan pengunduhan data dari server. Simpan produk, stok masuk/keluar, dan sinkronisasi setelah offline baru diuji otomatis.
+- Data kategori, `min_stock`, supplier, purchase order, batch, jejak audit, dan edit profil toko hanya tersimpan di perangkat ini; backend produksi saat ini baru menyinkronkan akun, produk, dan transaksi.
+- Setelah upgrade dari `v0.2.0`, nama, jenis usaha, dan alamat toko selalu memakai data di perangkat; perubahan dari server tidak ditampilkan.
+- Jika satu jenis unggahan rusak di server sementara jenis lain berhasil, data yang sehat dapat ditandai gagal; tombol **Coba lagi** memulihkannya.
+- Bila sinyal hilang saat aplikasi menunggu mencoba lagi, pesan "Server belum menerima…" bisa bertahan hingga sekitar 6 menit. Data tetap aman di HP.
+- IPA iOS masih *unsigned* (pasang via Sideloadly/AltStore).
+
+---
+
 ## [0.3.0-beta.2] - 2026-12-23
 
 Pra-rilis kedua **Fase 3** (Build `6`): perbaikan dari uji coba `v0.3.0-beta.1` di HP fisik. Bisa dipasang langsung di atas `v0.2.0` atau `v0.3.0-beta.1` tanpa uninstall.

@@ -206,19 +206,34 @@ void main() {
     // Tap Coba lagi di SyncStatusLine mengirim ulang yang FAILED hingga semua tersinkron.
     await tester.tap(find.byKey(const Key('sync-retry')));
     await tester.pumpAndSettle();
-    expect(find.text('Synced'), findsOneWidget);
+    expect(find.text('Tersinkron'), findsOneWidget);
     expect(find.byKey(const Key('sync-status-line')), findsNothing);
   });
 
-  testWidgets('badge menampilkan Offline (bukan Synced) ketika perangkat offline', (tester) async {
+  for (final width in [320.0, 384.0]) {
+    testWidgets('filter katalog mudah disentuh (>= 44dp) dan terbaca pada lebar ${width.toInt()}dp', (tester) async {
+      await _pumpHome(tester, physicalSize: Size(width, 800), devicePixelRatio: 1);
+
+      for (final key in ['catalog-stock-all', 'catalog-stock-in', 'catalog-stock-out', 'catalog-category-filter']) {
+        final size = tester.getSize(find.byKey(Key(key)));
+        expect(size.height, greaterThanOrEqualTo(kMinTouchTarget), reason: key);
+        expect(size.width, greaterThanOrEqualTo(kMinTouchTarget), reason: key);
+      }
+      final selected = tester.widget<ChoiceChip>(find.byKey(const Key('catalog-stock-all'))).selectedColor!;
+      expect(1.05 / (selected.computeLuminance() + 0.05), greaterThanOrEqualTo(4.5));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('badge menampilkan Offline (bukan Tersinkron) ketika perangkat offline', (tester) async {
     final h = await _pumpHome(tester, seeded: false);
-    expect(find.text('Synced'), findsOneWidget);
+    expect(find.text('Tersinkron'), findsOneWidget);
 
     h.syncRepo.isOffline = true;
     await tester.pumpAndSettle();
 
     expect(find.text('Offline'), findsOneWidget);
-    expect(find.text('Synced'), findsNothing);
+    expect(find.text('Tersinkron'), findsNothing);
     expect(find.text('Offline. Data tetap tersimpan di HP.'), findsOneWidget);
   });
 
@@ -260,7 +275,7 @@ void main() {
     final h = await _pumpHome(tester, seeded: false);
 
     expect(find.text('TMJ01 · 0 Produk · 0 Unit'), findsOneWidget);
-    expect(find.text('Synced'), findsOneWidget);
+    expect(find.text('Tersinkron'), findsOneWidget);
     expect(find.byKey(const Key('catalog-empty')), findsOneWidget);
     expect(find.byType(ProductTile), findsNothing);
 

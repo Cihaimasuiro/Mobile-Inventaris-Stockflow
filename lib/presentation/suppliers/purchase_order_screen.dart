@@ -192,9 +192,9 @@ class _PurchaseOrderScreenState extends ConsumerState<PurchaseOrderScreen> {
                     selected: _filter == item.status,
                     showCheckmark: false,
                     visualDensity: VisualDensity.compact,
-                    selectedColor: AppColors.primary,
+                    selectedColor: AppColors.primaryDark,
                     backgroundColor: AppColors.white,
-                    side: BorderSide(color: _filter == item.status ? AppColors.primary : AppColors.lineStrong),
+                    side: BorderSide(color: _filter == item.status ? AppColors.primaryDark : AppColors.lineStrong),
                     shape: const StadiumBorder(),
                     labelStyle: TextStyle(
                       fontSize: 12,
