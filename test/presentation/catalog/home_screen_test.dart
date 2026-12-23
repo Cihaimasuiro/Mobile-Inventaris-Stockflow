@@ -114,7 +114,7 @@ void main() {
 
     expect(find.byType(ProductTile), findsNWidgets(5));
     expect(find.text('Kopi Susu Gula Aren 250ml'), findsOneWidget);
-    expect(find.text('8992753123456 · Rp 15.000'), findsOneWidget);
+    expect(find.text('Rp 15.000 · 8992753123456 · Minuman'), findsOneWidget);
     expect(find.text('32'), findsOneWidget);
     // Produk ARCHIVED (Teh Botol Lama) tidak boleh muncul di katalog.
     expect(find.text('Teh Botol Lama'), findsNothing);

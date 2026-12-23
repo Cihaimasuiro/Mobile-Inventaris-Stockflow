@@ -23,7 +23,7 @@ Dibangun mengikuti prinsip **YAGNI & Zero Over-Engineering** agar pencatatan sto
 | **Master Produk & Katalog** | Tambah, edit, arsip lunak & *unarchive*, kategori relasional (`/categories`), `min_stock` & filter Menipis, scan barcode kamera (`mobile_scanner`) | Produk CRUD & sync aktif. Kategori & `min_stock` tersimpan lokal (tidak terhapus saat sync) |
 | **Transaksi, Opname & PO** | `STOCK_IN` & `STOCK_OUT` multi-item (anti-stok-minus, `unit_cost_snapshot`), *Stock Opname* (`/stock-opname`), Supplier & Purchase Order (`/suppliers`, `/purchase-orders`) | Transaksi, Opname, dan Terima PO otomatis sinkron stok via `/api/sync/push` |
 | **Batch FEFO, Cetak & Laporan** | Pelacakan Batch & Kedaluwarsa FEFO (`/batches`), cetak Struk Thermal 58/80mm (PDF & ESC/POS) & Label Barcode 50×30mm, Laporan Aset & ekspor CSV/Excel/PDF, Jejak Audit | Laporan & ekspor berjalan 100% dari SQLite lokal; cetak thermal & barcode berjalan *pure Dart* tanpa SDK native rentan |
-| **Offline-First & Keandalan** | Drift SQLite (migrasi teruji `v1 → v7`), auto-sync `connectivity_plus`, isolasi HTTP 5xx *poison pill*, pagination `cursor`, cek pembaruan `version.json`, diagnostik ter-sanitasi | Penuh — termasuk rilis Android 64-bit (`arm64-v8a`) & 32-bit (`armeabi-v7a`) mulai rilis berikutnya |
+| **Offline-First & Keandalan** | Drift SQLite (migrasi teruji `v1 → v8`), auto-sync `connectivity_plus`, isolasi HTTP 5xx *poison pill*, pagination `cursor`, cek pembaruan `version.json`, diagnostik ter-sanitasi | Penuh — termasuk rilis Android 64-bit (`arm64-v8a`) & 32-bit (`armeabi-v7a`) mulai rilis berikutnya |
 
 ---
 
