@@ -125,6 +125,7 @@ class DriftSyncRepository implements SyncRepository {
           failedCount: c.failed,
           isSyncing: _isSyncing,
           isOffline: _isOffline,
+          serverRejecting: _awaitingServer,
           initialPullDone: state?.lastPullServerTime != null,
           lastSyncedAt: state?.lastSyncOkAt?.toUtc(),
           issue: _issue,

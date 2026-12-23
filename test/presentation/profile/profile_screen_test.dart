@@ -244,6 +244,18 @@ void main() {
       expect(find.byKey(const Key('profile-retry-failed')), findsNothing);
     });
 
+    testWidgets('menampilkan Menunggu server saat server menolak semua kiriman', (tester) async {
+      await _pumpProfile(
+        tester,
+        summary: const SyncSummary(initialPullDone: true, pendingCount: 2, serverRejecting: true),
+      );
+
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-sync-state')), matching: find.text('Menunggu server')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('menampilkan waktu sinkron terakhir terformat, jumlah pending, dan jumlah gagal', (tester) async {
       final moment = DateTime(2026, 11, 18, 9, 43);
       await _pumpProfile(

@@ -6,6 +6,7 @@ import 'package:stokflow/data/datasources/remote/sync_remote.dart';
 import 'package:stokflow/data/repositories/drift_sync_repository.dart';
 import 'package:stokflow/data/repositories/sync_engine.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/sync_summary.dart';
 
 import 'fake_sync_server.dart';
 
@@ -134,6 +135,37 @@ void main() {
 
     final fresh = await device.newProduct(name: 'Baru');
     await eventually(() => poisonServer.products.containsKey(fresh), timeout: const Duration(seconds: 3));
+  });
+
+  test('summary menandai server yang menolak semua kiriman, lalu bersih setelah diterima', () async {
+    final broken = _PoisonProductServer()..rejectAll = true;
+    final device = await TestDevice.create(broken);
+    addTearDown(device.dispose);
+    final repo = DriftSyncRepository(db: device.db, session: device.session, engine: device.engine);
+    addTearDown(repo.dispose);
+    await device.newProduct(name: 'A');
+    // Satu langganan yang sama sepanjang tes, seperti layar yang sedang terbuka.
+    SyncSummary? shown;
+    final sub = repo.watchSummary().listen((s) => shown = s);
+    addTearDown(sub.cancel);
+    await eventually(() => shown?.pendingCount == 1);
+    expect(shown!.serverRejecting, isFalse, reason: 'belum pernah dicoba');
+
+    await repo.syncNow();
+    await eventually(() => shown!.serverRejecting && !shown!.isSyncing);
+
+    broken.failWith = const NetworkException();
+    broken.rejectAll = false;
+    await repo.syncNow();
+    await eventually(() => shown!.isOffline && !shown!.serverRejecting);
+
+    broken.rejectAll = true;
+    await repo.syncNow();
+    await eventually(() => shown!.serverRejecting && !shown!.isOffline);
+
+    broken.rejectAll = false;
+    await repo.syncNow();
+    await eventually(() => !shown!.serverRejecting && shown!.pendingCount == 0);
   });
 
   test('server menolak semua tulisan: data baru hanya sekali menembus backoff', () async {
