@@ -12,6 +12,7 @@ import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/presentation/auth/logout_flow.dart';
+import 'package:stokflow/presentation/lock/app_lock_tile.dart';
 import 'package:stokflow/presentation/profile/edit_profile_sheet.dart';
 import 'package:stokflow/presentation/profile/profile_sections.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
@@ -431,6 +432,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         onCheckUpdate: _checkForUpdate,
                         onOpenDiagnostics: _openDiagnosticsDialog,
                       ),
+                      const SizedBox(height: 24),
+                      const ProfileSectionHeading('KEAMANAN'),
+                      const SizedBox(height: 8),
+                      AppLockTile(onMessage: _showSnack),
                       const SizedBox(height: 24),
                       const ProfileSectionHeading('SESI AKUN'),
                       const SizedBox(height: 8),

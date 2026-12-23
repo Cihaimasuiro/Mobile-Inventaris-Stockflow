@@ -8,6 +8,9 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Added
+- **Kunci aplikasi** (Profil → Keamanan, mati secara bawaan): buka StokFlow dengan sidik jari, wajah, atau PIN HP. Terkunci saat aplikasi dibuka dan setelah ditinggalkan satu menit; keranjang yang belum disimpan tetap ada.
+
 ### Planned (Menuju `v1.0.0` & Fase 4)
 - Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
 - Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.

@@ -104,7 +104,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     ),
     routes: [
       GoRoute(path: AppRoutes.splash, builder: (_, _) => const _Splash()),
-      GoRoute(path: AppRoutes.login, builder: (_, _) => const AuthScreen()),
+      // Tanpa animasi: isi toko tidak boleh terlihat sekejap saat keluar akun dari layar kunci.
+      GoRoute(
+        path: AppRoutes.login,
+        pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const AuthScreen()),
+      ),
       GoRoute(path: AppRoutes.verifyOtp, builder: (_, _) => const OtpVerificationScreen()),
       GoRoute(path: AppRoutes.forgotPassword, builder: (_, _) => const ForgotPasswordScreen()),
       StatefulShellRoute.indexedStack(

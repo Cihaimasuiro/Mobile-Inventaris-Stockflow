@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>StokFlow memerlukan akses kamera untuk memindai barcode produk dan mengambil foto profil toko.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>StokFlow memakai Face ID untuk membuka kunci aplikasi.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>StokFlow memerlukan akses galeri foto untuk memilih logo toko atau foto profil.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -10,6 +10,7 @@ import 'core/constants/app_config.dart';
 import 'core/di/providers.dart';
 import 'core/network/dio_client.dart';
 import 'core/observability/error_reporter.dart';
+import 'core/security/app_lock_store.dart';
 import 'core/storage/app_database.dart';
 import 'core/storage/secure_session_store.dart';
 import 'data/datasources/remote/http_sync_remote.dart';
@@ -259,6 +260,7 @@ Future<void> main() async {
       overrides: [
         featureFlagsProvider.overrideWithValue(config.featureFlags),
         errorReporterProvider.overrideWithValue(errorReporter),
+        appLockStoreProvider.overrideWithValue(SecureAppLockStore()),
         authRepositoryProvider.overrideWithValue(authRepository),
         productRepositoryProvider.overrideWith((ref) => DriftProductRepository(db, _requireSession(ref))),
         transactionRepositoryProvider.overrideWith((ref) => DriftTransactionRepository(db, _requireSession(ref))),

@@ -38,6 +38,14 @@ ThemeData buildAppTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: AppColors.canvas,
     dividerColor: AppColors.line,
+    // Animasi bawaan Android tanpa pratinjau gestur kembali: pratinjau itu menutup halaman secara
+    // langsung, sehingga bisa membuang formulir di balik layar kunci (lihat AppLockGate).
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android: const FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: AppColors.primary,
       foregroundColor: AppColors.white,

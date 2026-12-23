@@ -13,6 +13,7 @@ import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/rupiah_formatter.dart';
 import 'package:stokflow/domain/entities/product.dart';
 import 'package:stokflow/domain/validation/product_input_validator.dart';
+import 'package:stokflow/presentation/lock/app_lock_controller.dart';
 import 'package:stokflow/presentation/shared/back_navigation.dart';
 import 'package:stokflow/presentation/shared/motion.dart';
 
@@ -112,7 +113,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
 
   Future<void> _startCamera() async {
     final controller = _controller;
-    if (controller == null) return;
+    if (controller == null || ref.read(appCoveredProvider)) return;
     if (controller.value.isRunning || controller.value.isStarting) return;
     try {
       await controller.start();
@@ -153,6 +154,18 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
     }
   }
 
+  /// Kamera mati selama layar kunci tampil dan menyala lagi setelah kunci dibuka. Bila aplikasi belum
+  /// aktif sepenuhnya, [didChangeAppLifecycleState] yang menyalakannya saat `resumed`.
+  void _onCoveredChanged(bool covered) {
+    if (covered) {
+      if (_controller?.value.isRunning ?? false) unawaited(_stopCamera());
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    if (active && _result == null && !_isProcessing) unawaited(_startCamera());
+  }
+
   void _retryCamera() {
     if (_hasCameraError && mounted) {
       setState(() => _hasCameraError = false);
@@ -191,7 +204,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
   Future<void> _handleDetectedCode(String rawCode, {bool force = false}) async {
     final code = rawCode.trim();
     if (code.isEmpty) return;
-    if (_isProcessing) return;
+    if (!mounted || _isProcessing || ref.read(appCoveredProvider)) return;
     if (!force && _result != null) return;
 
     unawaited(HapticFeedback.mediumImpact());
@@ -267,6 +280,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> with WidgetsBindi
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(appCoveredProvider, (_, covered) => _onCoveredChanged(covered));
     final customBuilder = widget.scannerBuilder ?? ref.watch(scannerViewBuilderProvider);
     final result = _result;
     final showCameraError = customBuilder == null && (_hasCameraError || _controller?.value.error != null);

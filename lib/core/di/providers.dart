@@ -24,6 +24,8 @@ import '../../domain/repositories/sync_repository.dart';
 import '../../domain/repositories/transaction_repository.dart';
 import '../constants/app_config.dart';
 import '../observability/error_reporter.dart';
+import '../security/app_lock_store.dart';
+import '../security/device_authenticator.dart';
 import '../storage/store_logo_storage.dart';
 import '../update/app_update_checker.dart';
 import '../utils/report_sharer.dart';
@@ -230,6 +232,13 @@ final appUpdateCheckerProvider = Provider<AppUpdateChecker>((ref) => HttpAppUpda
 
 /// Layanan pemilihan & penyimpanan lokal logo toko terisolasi per `businessId`.
 final storeLogoServiceProvider = Provider<StoreLogoService>((ref) => DeviceStoreLogoService());
+
+/// Pilihan "Kunci aplikasi" di perangkat ini. `main.dart` mengisi [SecureAppLockStore]; tes dan mode fake
+/// memakai penyimpanan sementara (kunci mati).
+final appLockStoreProvider = Provider<AppLockStore>((ref) => InMemoryAppLockStore());
+
+/// Pemeriksa sidik jari, wajah, atau PIN lewat kunci layar HP.
+final deviceAuthenticatorProvider = Provider<DeviceAuthenticator>((ref) => LocalAuthDeviceAuthenticator());
 
 /// Feature flags aktif: `main.dart` mengisi dari [AppConfig.featureFlags] (default off untuk layar
 /// yang belum memiliki endpoint backend); `dev/main_fake.dart` dan tes default mengaktifkan semua.
