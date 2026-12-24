@@ -8,9 +8,102 @@ Format mengikuti [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
-### Planned (Menuju `v1.0.0`)
-- Sinkronisasi endpoint backend Fase 2 (`/api/staff`, `category`, `/api/audit-logs`, edit profil bisnis).
+### Planned (Menuju `v1.0.0` & Fase 4)
+- Sinkronisasi endpoint backend Fase 2/3 (`/api/staff`, `category`, `min_stock`, `/api/audit-logs`, edit profil bisnis).
 - Peluncuran store resmi Google Play (`.aab` + Play App Signing), App Store / TestFlight, dan Website Admin Portal terpisah.
+
+---
+
+## [0.3.0] - 2026-12-23
+
+Rilis stabil **Fase 3** (Build `7`). Bisa dipasang langsung di atas `v0.2.0`, `v0.3.0-beta.1`, atau `v0.3.0-beta.2` tanpa uninstall dan tanpa kehilangan data. Rincian teknis ada di catatan `0.3.0-beta.1` dan `0.3.0-beta.2`.
+
+### Added
+- **Peringatan Stok Menipis:** batas stok minimum per produk, filter **Menipis** di Beranda, dan ringkasan di Laporan.
+- **Stock Opname Terpandu:** hitung stok fisik, lalu selisihnya dicatat otomatis sebagai stok masuk atau keluar.
+- **Supplier & Purchase Order:** simpan kontak pemasok, buat pesanan, dan **Terima Barang** langsung ke stok.
+- **Batch & Kedaluwarsa (FEFO):** barang yang paling dekat kedaluwarsa dikurangi lebih dulu saat stok keluar.
+- **Cetak Struk & Label Barcode:** struk 58mm/80mm dan label 50×30mm.
+- **Kelola Kategori Produk** serta **ekspor laporan ke CSV, Excel, dan PDF**.
+- **Pemberitahuan Saat Server Menolak Kiriman:** pesan yang jelas beserta tombol **Coba lagi**.
+- **APK Android 32-bit (`armeabi-v7a`)** untuk HP *entry-level*.
+
+### Fixed
+- Harga jual tampil utuh di Beranda pada layar sempit.
+- Daftar kategori otomatis terisi dari produk yang sudah ada setelah update.
+- Update yang terputus di tengah jalan diulang dengan aman saat aplikasi dibuka lagi.
+- Satu data yang ditolak server tidak lagi menahan sinkronisasi data lain, dan sinkronisasi tidak lagi berulang tiap ~2 detik.
+- Penjualan tidak lagi ditandai gagal hanya karena stok masuknya belum diterima server.
+- Perubahan profil toko di HP bertahan setelah keluar dan masuk kembali.
+- Menekan kembali saat keranjang masih berisi kini meminta konfirmasi, sehingga catatan tidak hilang tanpa sengaja.
+- Tombol filter di Beranda lebih besar dan mudah disentuh, dan warna tombol utama lebih gelap agar mudah dibaca.
+- Contoh catatan pada Barang Masuk dan status "Tersinkron" di Beranda kini memakai istilah yang tepat.
+
+### Known Limitations
+- Di HP fisik (Galaxy A14) baru diuji: update dari versi sebelumnya, tampilan layar utama, dan pengunduhan data dari server. Simpan produk, stok masuk/keluar, dan sinkronisasi setelah offline baru diuji otomatis.
+- Data kategori, `min_stock`, supplier, purchase order, batch, jejak audit, dan edit profil toko hanya tersimpan di perangkat ini; backend produksi saat ini baru menyinkronkan akun, produk, dan transaksi.
+- Setelah upgrade dari `v0.2.0`, nama, jenis usaha, dan alamat toko selalu memakai data di perangkat; perubahan dari server tidak ditampilkan.
+- Jika satu jenis unggahan rusak di server sementara jenis lain berhasil, data yang sehat dapat ditandai gagal; tombol **Coba lagi** memulihkannya.
+- Bila sinyal hilang saat aplikasi menunggu mencoba lagi, pesan "Server belum menerima…" bisa bertahan hingga sekitar 6 menit. Data tetap aman di HP.
+- IPA iOS masih *unsigned* (pasang via Sideloadly/AltStore).
+
+---
+
+## [0.3.0-beta.2] - 2026-12-23
+
+Pra-rilis kedua **Fase 3** (Build `6`): perbaikan dari uji coba `v0.3.0-beta.1` di HP fisik. Bisa dipasang langsung di atas `v0.2.0` atau `v0.3.0-beta.1` tanpa uninstall.
+
+### Added
+- **Pemberitahuan Saat Server Menolak Kiriman (`SyncStatusLine`, Profil Bisnis):** bila server terjangkau tetapi menolak semua kiriman (HTTP 500), aplikasi kini menampilkan "Server belum menerima N data. Data tetap aman di HP." beserta tombol **Coba lagi**, bukan sekadar "menunggu sinkron".
+
+### Fixed
+- **Harga Terpotong di Beranda (`ProductTile`):** harga jual kini tampil paling depan pada baris produk, sehingga yang terpotong di layar sempit adalah barcode atau kategori, bukan harganya.
+- **Daftar Kategori Kosong Setelah Update (migrasi Drift v8):** layar **Kelola Kategori Produk** kini otomatis terisi kategori yang sudah dipakai produk, baik saat update dari `v0.2.0` maupun dari `v0.3.0-beta.1`, tanpa menggandakan kategori yang sudah dibuat.
+- **Update Terputus Tidak Lagi Merusak Database (`AppDatabase`):** seluruh migrasi kini berjalan dalam satu transaksi, sehingga update yang terhenti di tengah jalan (HP mati, penyimpanan penuh) diulang dari awal saat aplikasi dibuka lagi.
+- **Kategori Ganda untuk Huruf Beraksen (`CategoryDao`):** nama seperti "Éclair" kini dikenali sebagai kategori yang sama tanpa membedakan huruf besar/kecil.
+
+### Known Limitations
+- Simpan produk, stok masuk/keluar, dan sinkronisasi setelah offline baru diuji otomatis, belum di HP fisik.
+- Data kategori, `min_stock`, supplier, purchase order, batch, jejak audit, dan edit profil toko hanya tersimpan di perangkat ini; backend produksi saat ini baru menyinkronkan akun, produk, dan transaksi.
+- Setelah upgrade dari `v0.2.0`, nama, jenis usaha, dan alamat toko selalu memakai data di perangkat; perubahan dari server tidak ditampilkan.
+- Jika satu jenis unggahan rusak di server sementara jenis lain berhasil, data yang sehat dapat ditandai gagal; tombol **Coba lagi** memulihkannya.
+- Bila sinyal hilang saat aplikasi menunggu mencoba lagi, pesan "Server belum menerima…" bisa bertahan sampai percobaan berikutnya (hingga sekitar 6 menit). Data tetap aman di HP.
+
+---
+
+## [0.3.0-beta.1] - 2026-12-23
+
+Pra-rilis **Fase 3 Offline-First** (Build `5`) untuk uji coba di perangkat fisik: peringatan stok menipis, stock opname, cetak struk & label, supplier & purchase order, batch FEFO, ekspor Excel/PDF, serta sinkronisasi yang lebih tahan gangguan server.
+
+### Added
+- **Feature Flags Layar Tanpa Backend (`AppConfig.featureFlags`):** layar yang belum memiliki endpoint backend produksi (`Lupa kata sandi?`, `Kelola Staf & Akses`, `Konsol Super Admin`) kini disembunyikan secara default pada build produksi (`lib/main.dart`) dan dapat diaktifkan instan via `--dart-define` (`ENABLE_OTP_AUTH`, `ENABLE_STAFF_MANAGEMENT`, `ENABLE_SUPER_ADMIN`) begitu endpoint server aktif.
+- **Dukungan Android 32-bit (`armeabi-v7a`) & Coverage Gate CI:** pipeline rilis (`.github/workflows/release.yml`) kini membangun dan menandatangani APK **64-bit (`arm64-v8a`)** sekaligus **32-bit (`armeabi-v7a`)** untuk HP Android *entry-level*, dan CI (`.github/workflows/ci.yml`) menegakkan batas minimum *line coverage* `>= 80%`.
+- **Cetak Struk Thermal (58mm/80mm + ESC/POS) & Label Barcode Produk (Fase 3B):** generator pure-Dart ([thermal_print_generator.dart](lib/core/utils/thermal_print_generator.dart)) untuk cetak/bagikan struk transaksi thermal PDF 58mm/80mm & raw byte ESC/POS Bluetooth (patuh RBAC `can_view_cost_price`) dari Detail Transaksi, serta cetak stiker label barcode 50×30mm (EAN-13 & Code128) dari Detail Produk.
+- **Manajemen Supplier & Purchase Order (`/suppliers`, `/purchase-orders`, Fase 3B):** CRUD kontak pemasok (soft-archive) dan siklus Purchase Order (`DRAFT → ORDERED → RECEIVED/CANCELLED`) dengan aksi **Terima Barang** yang atomik menambah stok via transaksi `STOCK_IN` resmi (migrasi Drift v6).
+- **Pelacakan Batch & Kedaluwarsa FEFO (`/batches`, Fase 3B):** pencatatan kode batch & tanggal kedaluwarsa, urutan otomatis **FEFO** (*First-Expired, First-Out*), deduksi batch otomatis saat `STOCK_OUT`, filter Kedaluwarsa / Segera ≤30h / Aman, serta banner peringatan di **Laporan & Aset**.
+- **Konsol Super Admin Platform (`/admin`, PRD Fase 3 `FR-27`–`FR-34`):** dashboard statistik bisnis & akun, nonaktifkan/aktifkan bisnis dengan propagasi atomik status akun (`BUSINESS_INACTIVE` vs `MANUAL`, Aturan Bisnis #6), edit data akun, dan jejak audit lintas bisnis (khusus peran `SUPER_ADMIN`).
+- **Verifikasi OTP & Lupa/Reset Kata Sandi (`/verify-otp`, `/forgot-password`, PRD Fase 2 `FR-23`–`FR-26`):** layar verifikasi OTP 6 digit (masa berlaku 5 menit, sekali pakai, cooldown kirim ulang 60 detik, router guard menahan akun belum terverifikasi sebelum akses fitur utama) dan alur Lupa/Reset Kata Sandi via OTP; tetap kompatibel mundur penuh dengan backend produksi MVP Fase 1 saat ini.
+- **Izin Harga Modal (HPP) Per-Staf (`can_view_cost_price`, PRD Fase 2 Section 13.2):** Pemilik (`OWNER`) kini dapat mengaktifkan/menonaktifkan akses lihat harga modal per anggota staf (default tersembunyi) di layar **Kelola Staf & Akses** (migrasi Drift v5 + audit log `Izin Staf`).
+- **Manajemen Kategori Produk Relasional (`/categories`, PRD Fase 2 Section 13.3 & 13.8):** tabel SQLite `categories` + `products.category_id` (unik case-insensitive per `business_id`, migrasi Drift `v1 → v5`), layar **Kelola Kategori Produk** khusus Pemilik (tambah, ubah nama dengan propagasi atomik ke produk, dan hapus aman tanpa menghapus produk), serta integrasi dinamis di pemilih kategori form produk.
+- **Ekspor Laporan Multi-Format (CSV, Excel `.xlsx`, PDF):** seluruh ekspor di **Laporan & Aset** (Posisi Stok & Riwayat Transaksi) serta **Riwayat** kini mendukung **CSV (UTF-8)**, **Excel (`.xlsx`)** 2-sheet dengan tipe angka asli & sanitasi formula injection (OWASP CWE-1236), serta **PDF A4 Landscape** multi-halaman dengan kepatuhan RBAC penuh.
+- **Kelola Staf & Akses (`/staff`, Penutup Fase 2 Mobile):** Pemilik (`OWNER`) dapat menambah staf (`email`/`HP`), mengaktifkan/menonaktifkan staf secara lunak, melihat ringkasan batasan RBAC, dan merekam perubahan di Jejak Audit (terisolasi per `business_id` pada skema Drift v4/v5).
+- **Low Stock Alert & Batas Stok Minimum (Fase 3A):** kolom `min_stock` opsional pada Tambah/Detail Produk (migrasi Drift `v1 → v4`), chip filter **Menipis (N)** reaktif di Beranda, indikator `Min N` di katalog, dan banner peringatan cepat di **Laporan & Aset**.
+- **Stock Opname Terpandu (`/stock-opname`, Fase 3A):** hitung stok fisik (dukungan scan barcode & tombol cepat **Sesuai**), hitung selisih otomatis (`+`/`-`), lalu terapkan penyesuaian sebagai transaksi standar `STOCK_IN`/`STOCK_OUT` agar menjaga aturan anti-stok-minus, `unit_cost_snapshot`, dan sinkronisasi backend produksi.
+
+### Fixed
+- **Preservasi Edit Profil Toko Saat Login Ulang (termasuk Upgrade `v0.2.0` → `v7`):** `RemoteAuthRepository` dan migrasi Drift `v7` (`businesses.owner_name`, `businesses.profile_edited_at` + backfill baris pra-v7 & `ownerName` sesi aktif) kini mempertahankan nama toko, nama pemilik, jenis usaha, alamat, dan logo toko yang diubah secara lokal — baik sebelum maupun sesudah upgrade — saat keluar dan masuk kembali, tanpa menimpa nama pengguna `STAFF`.
+- **Isolasi HTTP 500 Poison Pill Aman Terhadap Outage Server (`SyncEngine`, `HttpSyncRemote`, `api_error_mapper.dart`):** HTTP `502`/`503`/`504` selalu diperlakukan sebagai gangguan jaringan sementara. Pada HTTP `500`, item yang gagal tidak lagi menghentikan unggahan lain maupun unduhan. Item hanya dihitung bermasalah jika pada siklus yang sama ada unggahan lain yang diterima sesudahnya, lalu dikarantina ke `FAILED` (`SERVER_ERROR`) pada hitungan ke-3. Tanpa bukti itu item tetap `PENDING`, aplikasi tidak menampilkan "Offline" selama server masih menjawab, dan data baru boleh sekali menembus jeda *backoff*.
+- **Penjualan Tidak Lagi Gagal Karena Stok Masuk yang Belum Diterima (`SyncEngine`):** penolakan server atas STOCK_OUT tidak lagi dianggap final selama ada STOCK_IN yang dicatat lebih dulu untuk produk yang sama dan belum diterima server (masih `PENDING`, atau dikarantina `SERVER_ERROR`): penjualannya tetap `PENDING` dan dikirim lagi sampai stok masuknya diterima. Bila satu batch penuh dijawab `500`, satu item berikutnya tetap dicoba: antrean di belakangnya terkirim dan record rusak bisa dikarantina, tanpa membanjiri server saat semua tulisan ditolak.
+- **Tautan Pembaruan Android 32-bit (`armeabi-v7a`) pada `AppUpdateChecker`:** `AppUpdateInfo` kini mem-parse `android.arm32.download_url` dari `version.json` dan mendeteksi ABI perangkat (`dart:ffi` *web-safe*) sehingga HP Android 32-bit menerima tautan APK `armeabi-v7a` (atau halaman rilis bila aset 32-bit belum tersedia, bukan APK 64-bit).
+- **Sinkronisasi Tidak Lagi Berulang Tiap ~2 Detik (`PullMergeDao`):** hasil pull yang sama dengan data lokal tidak ditulis ulang. Sebelumnya, selama ada data yang tertahan `PENDING` (mis. penjualan dari produk yang ditolak server), setiap pull memicu siklus sinkronisasi berikutnya sehingga boros baterai dan kuota.
+- **Modularisasi `ProfileScreen` & Sinkronisasi Dokumentasi:** `profile_screen.dart` dipecah menjadi 3 modul terpisah (`profile_screen.dart`, `edit_profile_sheet.dart`, `profile_sections.dart`); `AGENTS.md`, `CLAUDE.md`, `README.md`, dan `docs/UNIT_TESTING_REPORT.md` diselaraskan dengan kode aktual serta tautan Swagger `/api-docs` yang aktif.
+
+### Known Limitations
+- Data kategori, `min_stock`, supplier, purchase order, batch, jejak audit, dan edit profil toko hanya tersimpan di perangkat ini; backend produksi saat ini baru menyinkronkan akun, produk, dan transaksi.
+- Setelah upgrade dari `v0.2.0`, nama, jenis usaha, dan alamat toko selalu memakai data di perangkat; perubahan dari server tidak ditampilkan.
+- Stok masuk yang selalu dijawab HTTP 500 dapat tetap **Belum tersinkron** tanpa tombol **Coba lagi** selama tidak ada unggahan lain yang diterima server; penjualan produk itu ikut menunggu.
+- Jika satu jenis unggahan rusak di server sementara jenis lain berhasil, data yang sehat dapat ditandai gagal; tombol **Coba lagi** memulihkannya.
+- Setelah memasang rilis ini, APK universal dari build lokal tidak bisa dipasang di atasnya karena `versionCode` per arsitektur lebih tinggi.
 
 ---
 

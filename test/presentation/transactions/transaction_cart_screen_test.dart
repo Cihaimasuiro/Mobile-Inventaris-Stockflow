@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +60,35 @@ class _FailingCreateTransactionRepository implements TransactionRepository {
   Future<StockTransaction> createTransaction(NewTransaction input) async => throw _error;
 }
 
+/// Menahan penyimpanan sampai [gate] selesai agar keadaan "sedang menyimpan" bisa diuji.
+class _HeldCreateTransactionRepository implements TransactionRepository {
+  _HeldCreateTransactionRepository(this._inner, this.gate);
+
+  final TransactionRepository _inner;
+  final Future<void> gate;
+
+  @override
+  Stream<List<StockTransaction>> watchTransactions({
+    TransactionType? type,
+    String query = '',
+    DateTime? startDate,
+    DateTime? endDate,
+    int limit = 100,
+  }) => _inner.watchTransactions(type: type, query: query, startDate: startDate, endDate: endDate, limit: limit);
+
+  @override
+  Stream<StockTransaction?> watchTransaction(String id) => _inner.watchTransaction(id);
+
+  @override
+  Stream<String> watchNextTransactionNumber() => _inner.watchNextTransactionNumber();
+
+  @override
+  Future<StockTransaction> createTransaction(NewTransaction input) async {
+    await gate;
+    return _inner.createTransaction(input);
+  }
+}
+
 class _FailingBarcodeProductRepository implements ProductRepository {
   _FailingBarcodeProductRepository(this._inner, this._error);
 
@@ -103,7 +134,7 @@ class _FailingBarcodeProductRepository implements ProductRepository {
 Future<_CartHarness> _pumpCart(
   WidgetTester tester, {
   TransactionType initialType = TransactionType.stockOut,
-  String? initialProductId,
+  String? initialProductName,
   bool seeded = true,
   Size physicalSize = const Size(1170, 2532),
   double devicePixelRatio = 3,
@@ -135,6 +166,10 @@ Future<_CartHarness> _pumpCart(
 
   final productRepo = wrapProductRepo != null ? wrapProductRepo(baseProductRepo) : baseProductRepo;
   final txRepo = wrapTransactionRepo != null ? wrapTransactionRepo(baseTxRepo) : baseTxRepo;
+
+  final initialProductId = initialProductName == null
+      ? null
+      : backend.products.firstWhere((p) => p.name == initialProductName).id;
 
   final router = GoRouter(
     initialLocation: AppRoutes.newTransaction,
@@ -183,7 +218,149 @@ Future<_CartHarness> _pumpCart(
   return _CartHarness(backend: backend, products: baseProductRepo, router: router);
 }
 
+const _kopiName = 'Kopi Susu Gula Aren 250ml';
+
+/// Buka keranjang dari Beranda agar tombol kembali benar-benar menutup layar, bukan memakai rute cadangan.
+Future<void> _openFromHome(WidgetTester tester, _CartHarness h) async {
+  h.router.go(AppRoutes.home);
+  await tester.pumpAndSettle();
+  unawaited(h.router.push(AppRoutes.newTransaction));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pickProduct(WidgetTester tester, Product product) async {
+  await tester.tap(find.byKey(const Key('tx-add-item')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(Key('picker-product-${product.id}')));
+  await tester.pumpAndSettle();
+}
+
+double _contrastWithWhite(Color color) => 1.05 / (color.computeLuminance() + 0.05);
+
 void main() {
+  group('keluar dari keranjang', () {
+    final dialog = find.byKey(const Key('cart-discard-dialog'));
+
+    testWidgets('tombol kembali Android meminta konfirmasi dan Lanjut Mencatat mempertahankan isi', (tester) async {
+      final h = await _pumpCart(tester);
+      await _openFromHome(tester, h);
+      final kopi = h.productByName(_kopiName);
+      await _pickProduct(tester, kopi);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('cart-discard-no')));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.byKey(Key('cart-item-${kopi.id}')), findsOneWidget);
+    });
+
+    testWidgets('panah kembali meminta konfirmasi dan Buang menutup layar', (tester) async {
+      final h = await _pumpCart(tester);
+      await _openFromHome(tester, h);
+      await _pickProduct(tester, h.productByName(_kopiName));
+
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('cart-discard-yes')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionCartScreen), findsNothing);
+      expect(find.text('Beranda'), findsOneWidget);
+    });
+
+    testWidgets('catatan yang sudah ditulis juga dilindungi', (tester) async {
+      final h = await _pumpCart(tester);
+      await _openFromHome(tester, h);
+      await tester.enterText(find.byKey(const Key('tx-notes')), 'Titipan Bu Sari');
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+    });
+
+    testWidgets('keranjang kosong langsung keluar tanpa pertanyaan', (tester) async {
+      final h = await _pumpCart(tester);
+      await _openFromHome(tester, h);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.text('Beranda'), findsOneWidget);
+    });
+
+    testWidgets('barang bawaan dari scan hanya dilindungi setelah diubah', (tester) async {
+      final h = await _pumpCart(tester, initialProductName: _kopiName);
+      await _openFromHome(tester, h);
+      final id = h.productByName(_kopiName).id;
+      expect(find.byKey(Key('cart-item-$id')), findsOneWidget);
+
+      await tester.tap(find.byKey(Key('cart-inc-$id')));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      await tester.tap(find.byKey(const Key('cart-discard-no')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(Key('cart-dec-$id')));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(find.text('Beranda'), findsOneWidget);
+    });
+  });
+
+  testWidgets('tombol kembali diabaikan selama transaksi sedang disimpan', (tester) async {
+    final gate = Completer<void>();
+    final h = await _pumpCart(
+      tester,
+      wrapTransactionRepo: (inner) => _HeldCreateTransactionRepository(inner, gate.future),
+    );
+    await _openFromHome(tester, h);
+    await _pickProduct(tester, h.productByName(_kopiName));
+    await tester.tap(find.byKey(const Key('tx-submit')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // pumpAndSettle tidak dipakai di sini karena indikator simpan terus beranimasi.
+    // Diperiksa setelah setiap tombol: ketukan kedua bisa menutup dialog yang dibuka tombol pertama.
+    final dialog = find.byKey(const Key('cart-discard-dialog'));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(dialog, findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(dialog, findsNothing);
+    expect(find.byType(TransactionCartScreen), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(TransactionDetailScreen), findsOneWidget);
+  });
+
+  testWidgets('contoh catatan mengikuti jenis transaksi', (tester) async {
+    await _pumpCart(tester, initialType: TransactionType.stockIn);
+    expect(find.text('Contoh: Belanja stok dari supplier'), findsOneWidget);
+    expect(find.text('Contoh: Penjualan harian toko tunai'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('tx-type-out')));
+    await tester.pumpAndSettle();
+    expect(find.text('Contoh: Penjualan harian toko tunai'), findsOneWidget);
+  });
+
+  for (final type in TransactionType.values) {
+    testWidgets('teks putih tombol simpan ${type.name} memenuhi kontras 4,5:1', (tester) async {
+      await _pumpCart(tester, initialType: type);
+      final button = tester.widget<FilledButton>(find.byKey(const Key('tx-submit')));
+      expect(_contrastWithWhite(button.style!.backgroundColor!.resolve({})!), greaterThanOrEqualTo(4.5));
+    });
+  }
+
   testWidgets('menampilkan pratinjau nomor transaksi #TMJ01-<TAHUN>-000006 pada data seeded', (tester) async {
     await withClock(Clock.fixed(DateTime(2026, 6, 15, 10, 30)), () async {
       await _pumpCart(tester);

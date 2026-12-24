@@ -84,6 +84,9 @@ extension TransactionTypeStyle on TransactionType {
 
   Color get color => isIn ? AppColors.primary : AppColors.out;
 
+  /// Latar tombol berteks putih; lebih gelap dari [color] agar kontrasnya memenuhi WCAG AA (4,5:1).
+  Color get actionColor => isIn ? AppColors.primaryDark : AppColors.outText;
+
   Color get textColor => isIn ? AppColors.primaryText : AppColors.outText;
 
   Color get tint => isIn ? AppColors.primaryTint : AppColors.outTint;

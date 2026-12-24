@@ -121,7 +121,7 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.text('Teh Melati 500ml'), findsOneWidget);
     expect(find.text('15'), findsOneWidget);
-    expect(find.text('8991234567890 · Rp 12.000'), findsOneWidget);
+    expect(find.text('Rp 12.000 · 8991234567890'), findsOneWidget);
 
     final created = h.backend.products.singleWhere((p) => p.name == 'Teh Melati 500ml');
 
@@ -140,7 +140,7 @@ void main() {
     // 6. Kembali ke HomeScreen: nama & harga terbarui, currentStock tetap 15.
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(find.text('Teh Melati Premium 500ml'), findsOneWidget);
-    expect(find.text('8991234567890 · Rp 14.000'), findsOneWidget);
+    expect(find.text('Rp 14.000 · 8991234567890'), findsOneWidget);
     expect(find.text('15'), findsOneWidget);
     expect(h.backend.findProduct(kDemoSession.businessId, created.id)!.currentStock, 15);
 
@@ -261,8 +261,10 @@ void main() {
     expect(find.byKey(Key('cart-item-${zeroStock.id}')), findsOneWidget);
     expect(find.text('Simpan Barang Masuk · 1 Item'), findsOneWidget);
 
-    // Kembali ke Beranda.
+    // Kembali ke Beranda; keranjang berisi, jadi pengguna diminta memastikan dulu.
     await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cart-discard-yes')));
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
 

@@ -34,45 +34,40 @@
 
 ---
 
-# 2. Product Scope & MVP Boundaries (Strictly Enforced)
+# 2. Product Scope & Phase Boundaries (Synced with Codebase & Live Backend)
 
-Refer to [PRD Section 9 & 22](file:///e:/Github/Mobile-Inventaris-Stockflow/docs/prd_sistem_inventaris_umkm_mvp.md):
+Refer to [PRD Section 9 & 21–22](file:///e:/Github/Mobile-Inventaris-Stockflow/docs/prd_sistem_inventaris_umkm_mvp.md):
 
-### ✅ INCLUDED in MVP (Phase 1):
-1. **Authentication (`OWNER` only)**:
+### ✅ Phase 1 — MVP (Released in `v0.2.0`, Backed by Live Server — 15 Endpoints):
+1. **Authentication (`OWNER`)**:
    - Register, Login (Email or Phone + Password/PIN), Logout.
-   - Logout validation: Warn user if unsynced offline data (`PENDING`) exists.
+   - Logout validation: Warn user if unsynced offline data (`PENDING`/`FAILED`) exists.
 2. **Master Data Produk**:
    - Fields: Name, Unit (`pcs`, `dus`, `kg`, `pack`, etc.), Selling Price, Initial Stock, optional SKU/Barcode, optional Cost Price.
    - Camera Barcode Scanning: Via `mobile_scanner` with flashlight toggle and auto-focus.
    - Search: Instant case-insensitive search by name or barcode on local database.
-   - Status: `ACTIVE` or `ARCHIVED` (soft archive; never hard delete products with transaction history).
+   - Status: `ACTIVE` or `ARCHIVED` (soft archive + unarchive; never hard delete products with transaction history).
 3. **Transactions (`STOCK_IN` & `STOCK_OUT`)**:
-   - `STOCK_IN`: Increases stock.
-   - `STOCK_OUT`: Decreases stock. Must validate `current_stock >= quantity` (NEVER allow negative stock).
-   - Multi-item transactions supported under a single transaction number.
-   - Transaction number format: `[BUSINESS_CODE]-[TAHUN]-[NOMOR_URUT]`.
-   - Snapshot cost: `unit_cost_snapshot` recorded at transaction time to preserve historical financial records.
+   - `STOCK_IN`: Increases stock; `STOCK_OUT`: Decreases stock (`current_stock >= quantity` enforced atomically).
+   - Multi-item transactions under `[BUSINESS_CODE]-[TAHUN]-[NOMOR_URUT]` with immutable `unit_cost_snapshot`.
 4. **Offline-First & Auto-Sync**:
-   - Local DB reads/writes first (`< 0.5s`).
-   - Sync states: `PENDING`, `SYNCED`, `FAILED`.
-   - Automatic background sync when internet connection is restored.
-   - Client-generated UUIDs for idempotent syncing (prevent duplicate transactions on reconnection).
+   - Local DB reads/writes first (`< 0.5s`), states `PENDING` / `SYNCED` / `FAILED`, automatic background sync on reconnection, idempotent client UUID v4, and 5xx poison-pill isolation.
 5. **Transaction History**:
-   - List ordered by newest first.
-   - Filter by type: `ALL`, `STOCK_IN`, `STOCK_OUT`.
+   - Newest first, filter by `ALL`/`STOCK_IN`/`STOCK_OUT`, local search, and date range presets.
 
-### ❌ STRICTLY EXCLUDED from MVP (Reject Feature Creep):
+### ✅ Phase 2 & Phase 3 — Built on Mobile (Released in `v0.3.0`, Drift v8 Offline-First):
+- **Works with live server today:** Asset Reports & CSV/Excel/PDF export (`/reports`), Guided Stock Opname (`/stock-opname` → `STOCK_IN`/`STOCK_OUT`), Purchase Order Receive (`/purchase-orders` → `STOCK_IN`), Thermal Receipt (58mm/80mm PDF + ESC/POS) & Barcode Label PDF.
+- **Phone-only offline-first (awaiting backend endpoints):** Categories (`/categories`), Low Stock `min_stock`, Suppliers, Batch/FEFO (`/batches`), Audit Logs (`/audit-logs`), Store Logo & Local Profile Edits (preserved across re-login).
+- **Hidden in production by default via `FeatureFlags` (`--dart-define`) until backend ships:**
+  - `ENABLE_OTP_AUTH` (`false` default): Forgot/Reset Password (`/forgot-password`); `/verify-otp` still activates automatically if server returns `is_verified: false`.
+  - `ENABLE_STAFF_MANAGEMENT` (`false` default): Staff Management (`/staff`).
+  - `ENABLE_SUPER_ADMIN` (`false` default): Super Admin Console (`/admin`).
+
+### ❌ STRICTLY EXCLUDED (Phase 4 — Reject Unrequested Feature Creep):
 Do NOT implement any of the following without explicit authorization:
-- ❌ **Low Stock Alerts & Minimum Stock Thresholds** (Phase 3)
-- ❌ **Staff Accounts / Multi-User Roles & Permissions** (Phase 2)
-- ❌ **Product Categories & CSV/Excel Report Exporting** (Phase 2)
-- ❌ **Guided Stock Opname with discrepancy calculation** (Phase 3)
-- ❌ **Multi-Warehouse / Multi-Branch support** (Phase 4)
-- ❌ **Bluetooth Thermal Printer (Barcode labels & receipts)** (Phase 3)
-- ❌ **Supplier Management & Purchase Orders (PO)** (Phase 3)
-- ❌ **Batch Tracking & Expired Dates / FEFO** (Phase 3)
-- ❌ **POS / Cashier Module with payment gateways** (Phase 4)
+- ❌ **Multi-Warehouse / Multi-Branch & Inter-Branch Stock Transfer** (Phase 4)
+- ❌ **POS / Cashier Module with Cash & QRIS payment gateways** (Phase 4)
+- ❌ **Gross Profit-Loss Report & Fast/Slow-Moving Analytics** (Phase 4)
 
 ---
 
@@ -80,8 +75,8 @@ Do NOT implement any of the following without explicit authorization:
 
 ## 3.1 Technology Stack
 - **Framework**: Flutter (Dart) — targeting Android & iOS.
-- **Local Database (Offline-First)**: `sqflite` or `drift` (SQLite engine).
-- **Backend API**: Stockflow REST API (`https://stokflow-be.vercel.app/docs#/`).
+- **Local Database (Offline-First)**: `drift` (SQLite engine, schema v7).
+- **Backend API**: Stockflow REST API (`https://stokflow-be.vercel.app/api-docs`, base URL `https://stokflow-be.vercel.app/api`).
 - **Barcode Scanner**: `mobile_scanner` (camera-based scanning).
 - **Secure Storage**: `flutter_secure_storage` (Android KeyStore / iOS Keychain) for JWT tokens.
 - **Network / HTTP Client**: `dio` or `http` with connectivity detection (`connectivity_plus`).

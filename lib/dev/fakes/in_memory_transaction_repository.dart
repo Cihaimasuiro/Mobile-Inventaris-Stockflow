@@ -102,6 +102,23 @@ class InMemoryTransactionRepository implements TransactionRepository {
       final product = _backend.findProduct(session.businessId, item.productId)!;
       // Sengaja TIDAK mengubah syncStatus/updatedAt produk (kontrak: stok hanya lewat transaksi).
       _backend.replaceProduct(product.copyWith(currentStock: product.currentStock + sign * item.quantity));
+      if (input.type == TransactionType.stockOut) {
+        var remaining = item.quantity;
+        final candidates = [
+          for (var idx = 0; idx < _backend.batches.length; idx++)
+            if (_backend.batches[idx].businessId == session.businessId &&
+                _backend.batches[idx].productId == item.productId &&
+                _backend.batches[idx].quantity > 0)
+              idx,
+        ]..sort((a, b) => _backend.batches[a].expiryDate.compareTo(_backend.batches[b].expiryDate));
+        for (final idx in candidates) {
+          if (remaining <= 0) break;
+          final b = _backend.batches[idx];
+          final take = remaining < b.quantity ? remaining : b.quantity;
+          _backend.batches[idx] = b.copyWith(quantity: b.quantity - take, updatedAt: now);
+          remaining -= take;
+        }
+      }
     }
 
     final transaction = StockTransaction(

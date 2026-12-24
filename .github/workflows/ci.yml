@@ -58,3 +58,33 @@ jobs:
 
       - name: Test
         run: flutter test --coverage
+
+      - name: Enforce Line Coverage >= 80%
+        run: |
+          python3 - <<'PY'
+          import sys
+
+          min_pct = 80.0
+          hit = 0
+          found = 0
+          include = False
+          with open('coverage/lcov.info', encoding='utf-8') as f:
+              for line in f:
+                  if line.startswith('SF:'):
+                      path = line[3:].strip().replace('\\', '/')
+                      include = (
+                          not path.endswith('.g.dart')
+                          and '/dev/' not in path
+                          and not path.startswith('lib/dev/')
+                      )
+                  elif include and line.startswith('LH:'):
+                      hit += int(line[3:].strip())
+                  elif include and line.startswith('LF:'):
+                      found += int(line[3:].strip())
+
+          pct = (hit / found * 100.0) if found else 0.0
+          print(f'Line coverage (lib/ non-generated): {pct:.1f}% ({hit}/{found} lines, min {min_pct:.0f}%)')
+          if pct < min_pct:
+              print(f'ERROR: Line coverage {pct:.1f}% is below required {min_pct:.0f}%.')
+              sys.exit(1)
+          PY

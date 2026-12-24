@@ -14,6 +14,7 @@ String? syncStatusMessage(SyncSummary s) {
   if (s.issue == SyncIssue.businessInactive) return 'Layanan toko tidak aktif. Sinkronisasi dihentikan.';
   if (s.isOffline && s.pendingCount > 0) return 'Offline. ${s.pendingCount} data akan dikirim saat online.';
   if (s.isOffline) return 'Offline. Data tetap tersimpan di HP.';
+  if (_isWaitingForServer(s)) return 'Server belum menerima ${s.pendingCount} data. Data tetap aman di HP.';
   final parts = [
     if (s.pendingCount > 0) '${s.pendingCount} menunggu sinkron',
     if (s.failedCount > 0) '${s.failedCount} gagal',
@@ -21,8 +22,13 @@ String? syncStatusMessage(SyncSummary s) {
   return parts.isEmpty ? null : parts.join(' • ');
 }
 
+/// Server menolak semua kiriman dan tidak ada baris `FAILED` (yang punya pesan dan aksinya sendiri).
+bool _isWaitingForServer(SyncSummary s) =>
+    s.serverRejecting && !s.isOffline && s.pendingCount > 0 && s.failedCount == 0;
+
 /// Indikator Sync/Pending (FR-19): baris kecil di bawah header. Hilang saat semua tersinkron.
-/// Menampilkan aksi "Login ulang" saat `authRequired`, atau "Coba lagi" saat ada baris `FAILED`.
+/// Menampilkan aksi "Login ulang" saat `authRequired`, atau "Coba lagi" saat ada baris `FAILED`
+/// atau server menolak semua kiriman.
 class SyncStatusLine extends ConsumerWidget {
   const SyncStatusLine({super.key});
 
@@ -37,9 +43,10 @@ class SyncStatusLine extends ConsumerWidget {
     }
   }
 
-  Future<void> _retryFailed(BuildContext context, WidgetRef ref) async {
+  Future<void> _retry(BuildContext context, WidgetRef ref, {required bool hasFailed}) async {
     try {
-      await ref.read(syncRepositoryProvider).retryFailed();
+      final sync = ref.read(syncRepositoryProvider);
+      await (hasFailed ? sync.retryFailed() : sync.syncNow());
     } on Object catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.maybeOf(context)
@@ -101,16 +108,16 @@ class SyncStatusLine extends ConsumerWidget {
                   onPressed: () => _relogin(context, ref),
                   child: const Text('Login ulang'),
                 )
-              else if (summary.issue == null && summary.failedCount > 0)
+              else if (summary.issue == null && (summary.failedCount > 0 || _isWaitingForServer(summary)))
                 TextButton(
                   key: const Key('sync-retry'),
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.error,
+                    foregroundColor: color,
                     minimumSize: const Size(kMinTouchTarget, kMinTouchTarget),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
-                  onPressed: () => _retryFailed(context, ref),
-                  child: const Text('Coba lagi'),
+                  onPressed: summary.isSyncing ? null : () => _retry(context, ref, hasFailed: summary.failedCount > 0),
+                  child: Text(summary.isSyncing ? 'Mencoba...' : 'Coba lagi'),
                 ),
             ],
           ),

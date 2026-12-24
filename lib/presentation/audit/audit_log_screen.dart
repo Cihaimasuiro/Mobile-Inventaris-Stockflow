@@ -105,9 +105,9 @@ class _AuditLogScreenState extends ConsumerState<AuditLogScreen> {
                     selected: _filter == option.filter,
                     showCheckmark: false,
                     visualDensity: VisualDensity.compact,
-                    selectedColor: AppColors.primary,
+                    selectedColor: AppColors.primaryDark,
                     backgroundColor: AppColors.white,
-                    side: BorderSide(color: _filter == option.filter ? AppColors.primary : AppColors.lineStrong),
+                    side: BorderSide(color: _filter == option.filter ? AppColors.primaryDark : AppColors.lineStrong),
                     shape: const StadiumBorder(),
                     labelStyle: TextStyle(
                       fontSize: 12.5,
@@ -181,10 +181,31 @@ class _AuditRow extends StatelessWidget {
   final AuditLog log;
 
   Color get _accentColor => switch (log.action) {
-    AuditAction.stockIn || AuditAction.productCreated || AuditAction.productUnarchived => AppColors.primaryText,
+    AuditAction.stockIn ||
+    AuditAction.productCreated ||
+    AuditAction.productUnarchived ||
+    AuditAction.staffCreated ||
+    AuditAction.categoryCreated ||
+    AuditAction.supplierCreated ||
+    AuditAction.purchaseOrderReceived ||
+    AuditAction.batchAdded ||
+    AuditAction.businessActivated => AppColors.primaryText,
     AuditAction.stockOut => AppColors.out,
-    AuditAction.productArchived => AppColors.error,
-    AuditAction.productUpdated || AuditAction.reportExported || AuditAction.profileUpdated => AppColors.inkSoft,
+    AuditAction.productArchived ||
+    AuditAction.categoryDeleted ||
+    AuditAction.purchaseOrderCancelled ||
+    AuditAction.businessDeactivated => AppColors.error,
+    AuditAction.productUpdated ||
+    AuditAction.stockOpnameRecorded ||
+    AuditAction.reportExported ||
+    AuditAction.profileUpdated ||
+    AuditAction.staffStatusChanged ||
+    AuditAction.staffPermissionChanged ||
+    AuditAction.categoryUpdated ||
+    AuditAction.supplierUpdated ||
+    AuditAction.supplierStatusChanged ||
+    AuditAction.purchaseOrderCreated ||
+    AuditAction.accountUpdated => AppColors.inkSoft,
   };
 
   @override

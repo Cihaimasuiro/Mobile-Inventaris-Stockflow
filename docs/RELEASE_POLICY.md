@@ -89,7 +89,8 @@ Setiap push tag berformat `v*.*.*` otomatis menjalankan 4 tahap:
    - Memastikan tag stabil (tanpa akhiran `-alpha`/`-beta`/`-rc`, mis. `v0.2.0`, `v1.0.0`) berasal dari `main`, memakai keystore rilis tetap, dan bebas blocker `TODO(A)` di `lib/main.dart`.
    - Menjalankan secret scan, `dart format`, Drift codegen, `flutter analyze`, dan `flutter test`.
 2. **`build-android`**:
-   - Membangun `StokFlow-<tag>-android-arm64.apk` dan menghasilkan checksum `SHA-256`.
+   - Membangun `StokFlow-<tag>-android-arm64.apk` dan `StokFlow-<tag>-android-armeabi-v7a.apk` (`--split-per-abi`), lalu menghasilkan checksum `SHA-256`.
+   - **Jangan kembali ke APK universal setelah rilis split pertama.** Dengan `--split-per-abi`, Flutter menaikkan `versionCode` menjadi `1000 + BUILD` (armeabi-v7a) dan `2000 + BUILD` (arm64). APK universal atau build lokal tanpa split memakai `BUILD` saja, sehingga Android menolaknya sebagai downgrade. Pemeriksa update tidak terpengaruh karena membandingkan `APP_BUILD_NUMBER`, bukan `versionCode`.
 3. **`build-ios`**:
    - Menjalankan runner `macos-15-intel` dengan **Xcode 26+** (`Select Xcode 26+`), membangun `StokFlow-<tag>-ios-unsigned.ipa`, dan menghasilkan checksum `SHA-256`.
 4. **`publish-release`**:

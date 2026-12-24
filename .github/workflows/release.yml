@@ -203,7 +203,7 @@ jobs:
             echo "::warning title=Android Release Keystore Missing::ANDROID_KEYSTORE_BASE64 tidak ditemukan di Repository Secrets untuk tag $TAG. APK akan memakai kunci debug sementara sehingga update in-place dari versi sebelumnya dapat gagal (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Pastikan 4 secret ANDROID_KEYSTORE_* dipasang di Repository Secrets (bukan Environment Secrets)."
           fi
 
-      - name: Build Android APK (arm64-v8a)
+      - name: Build Android APKs (arm64-v8a & armeabi-v7a)
         env:
           TAG: ${{ needs.verify-release.outputs.tag }}
           VERSION: ${{ needs.verify-release.outputs.version }}
@@ -214,13 +214,14 @@ jobs:
           if [ "$IS_PRERELEASE" = "false" ]; then
             export REQUIRE_RELEASE_SIGNING=true
           fi
-          flutter build apk --release --target-platform android-arm64 -t "$FLUTTER_TARGET" \
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 -t "$FLUTTER_TARGET" \
             --dart-define="APP_VERSION=$VERSION" \
             --dart-define="APP_BUILD_NUMBER=$BUILD_NUMBER"
           rm -f android/key.properties android/app/upload-keystore.jks
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/StokFlow-${TAG}-android-arm64.apk"
-          (cd dist && sha256sum "StokFlow-${TAG}-android-arm64.apk" > SHA256SUMS-android.txt)
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/StokFlow-${TAG}-android-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/StokFlow-${TAG}-android-armeabi-v7a.apk"
+          (cd dist && sha256sum "StokFlow-${TAG}-android-arm64.apk" "StokFlow-${TAG}-android-armeabi-v7a.apk" > SHA256SUMS-android.txt)
           ls -lh dist/
 
       - name: Upload Android Release Artifact
@@ -386,9 +387,11 @@ jobs:
               }
 
           apk_name = f'StokFlow-{tag}-android-arm64.apk'
+          apk_arm32_name = f'StokFlow-{tag}-android-armeabi-v7a.apk'
           ipa_name = f'StokFlow-{tag}-ios-unsigned.ipa'
           android_meta = asset_meta(apk_name)
           android_meta['signed_with_release_key'] = android_release_signed
+          android_meta['arm32'] = asset_meta(apk_arm32_name)
           ios_meta = asset_meta(ipa_name)
           ios_meta['unsigned'] = True
 
@@ -423,6 +426,7 @@ jobs:
           RELEASE_ARGS=(
             "$TAG"
             "release-assets/StokFlow-${TAG}-android-arm64.apk"
+            "release-assets/StokFlow-${TAG}-android-armeabi-v7a.apk"
             "release-assets/StokFlow-${TAG}-ios-unsigned.ipa"
             "release-assets/version.json"
             "release-assets/SHA256SUMS.txt"

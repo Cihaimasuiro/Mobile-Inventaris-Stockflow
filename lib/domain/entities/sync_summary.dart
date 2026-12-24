@@ -7,6 +7,7 @@ class SyncSummary {
     this.failedCount = 0,
     this.isSyncing = false,
     this.isOffline = false,
+    this.serverRejecting = false,
     this.initialPullDone = false,
     this.lastSyncedAt,
     this.issue,
@@ -19,6 +20,10 @@ class SyncSummary {
   final int failedCount;
   final bool isSyncing;
   final bool isOffline;
+
+  /// Server terjangkau, tetapi pada siklus terakhir tidak menerima satu pun kiriman (HTTP 500).
+  /// Data tetap PENDING dan dicoba lagi otomatis dengan jeda.
+  final bool serverRejecting;
 
   /// `false` sampai pull pertama selesai: UI menampilkan loader penuh atau tombol "Coba lagi".
   final bool initialPullDone;

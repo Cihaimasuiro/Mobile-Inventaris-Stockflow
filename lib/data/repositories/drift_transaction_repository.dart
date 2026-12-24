@@ -117,6 +117,9 @@ class DriftTransactionRepository implements TransactionRepository {
           ),
         );
         await _db.productDao.addStock(_businessId, product.id, sign * item.quantity);
+        if (input.type == TransactionType.stockOut) {
+          await _db.batchDao.deductFefo(_businessId, product.id, item.quantity, now);
+        }
       }
 
       final isStockIn = input.type == TransactionType.stockIn;

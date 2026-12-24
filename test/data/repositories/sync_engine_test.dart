@@ -6,8 +6,44 @@ import 'package:stokflow/core/storage/app_database.dart';
 import 'package:stokflow/data/datasources/remote/sync_remote.dart';
 import 'package:stokflow/data/repositories/sync_engine.dart';
 import 'package:stokflow/domain/entities/enums.dart';
+import 'package:stokflow/domain/entities/inputs.dart';
 
 import 'fake_sync_server.dart';
+
+/// HTTP 500 untuk permintaan push yang memuat salah satu id di [poison] (atau semua permintaan
+/// bila [rejectAll]); pull tetap dilayani.
+class _RejectingServer extends FakeSyncServer {
+  final Set<String> poison = {};
+  bool rejectAll = false;
+
+  /// Bila diisi, menggantikan kode penolakan per item (server asli bisa mengirim kalimat).
+  String? rejectionReason;
+
+  /// Id dalam tiap permintaan push, termasuk yang ditolak.
+  final List<List<String>> productRequests = [];
+  final List<List<String>> transactionRequests = [];
+
+  void _check(Iterable<String> ids) {
+    if (rejectAll || ids.any(poison.contains)) throw const NetworkException('Server error 500', true);
+  }
+
+  @override
+  Future<List<PushItemResult>> pushProducts(List<ProductPush> items) async {
+    productRequests.add([for (final p in items) p.id]);
+    _check(items.map((p) => p.id));
+    return super.pushProducts(items);
+  }
+
+  @override
+  Future<List<PushItemResult>> pushTransactions(List<TransactionPush> items) async {
+    transactionRequests.add([for (final t in items) t.id]);
+    _check(items.map((t) => t.id));
+    final results = await super.pushTransactions(items);
+    final reason = rejectionReason;
+    if (reason == null) return results;
+    return [for (final r in results) r.isOk ? r : PushItemResult.failed(r.id, reason)];
+  }
+}
 
 class _ScriptedRemote implements SyncRemote {
   _ScriptedRemote({this.onPushProducts, this.onPushTransactions, this.onPull});
@@ -229,6 +265,284 @@ void main() {
         expect((await d.engine.run()).issue, SyncIssue.businessInactive);
 
         expect((await d.products.watchProduct(p).first)!.syncStatus, SyncStatus.pending);
+      });
+    });
+  });
+
+  group('HTTP 500', () {
+    late _RejectingServer remote;
+
+    Future<void> setUpRejecting() async {
+      remote = _RejectingServer();
+      d = await TestDevice.create(remote);
+      addTearDown(d.dispose);
+    }
+
+    /// Batch kecil supaya batas batch terjangkau tanpa ratusan baris.
+    SyncEngine smallBatchEngine({int maxConsecutiveServerErrors = 3}) => SyncEngine(
+      db: d.db,
+      remote: remote,
+      session: d.session,
+      productBatchSize: 2,
+      transactionBatchSize: 2,
+      maxConsecutiveServerErrors: maxConsecutiveServerErrors,
+    );
+
+    test('STOCK_IN yang dijawab 500: STOCK_OUT produknya tetap PENDING, lalu keduanya terkirim', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final p = await d.newProduct(stock: 0);
+        await d.engine.run();
+        final restock = await d.move(p, TransactionType.stockIn, 10);
+        final sale = await d.move(p, TransactionType.stockOut, 3);
+        remote.poison.add(restock);
+
+        await d.engine.run();
+
+        expect(await d.trxStatus(restock), SyncStatus.pending);
+        expect(await d.trxStatus(sale), SyncStatus.pending);
+
+        remote.poison.clear();
+        expect((await d.engine.run()).ok, isTrue);
+        expect(await d.trxStatus(sale), SyncStatus.synced);
+        expect(remote.stockOf(p), 7);
+        expect(await d.stock(p), 7);
+      });
+    });
+
+    test('penjualan yang menunggu tidak memenuhi antrean dan tetap PENDING setelah stok masuknya dikarantina', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final a = await d.newProduct(name: 'A', stock: 0);
+        final b = await d.newProduct(name: 'B', stock: 10);
+        await d.engine.run();
+        final restock = await d.move(a, TransactionType.stockIn, 10);
+        final sale = await d.move(a, TransactionType.stockOut, 1);
+        final mixedSale = (await d.transactions.createTransaction(
+          NewTransaction(
+            type: TransactionType.stockOut,
+            items: [
+              NewTransactionItem(productId: b, quantity: 1),
+              NewTransactionItem(productId: a, quantity: 1),
+            ],
+          ),
+        )).id;
+        remote.poison.add(restock);
+        final engine = smallBatchEngine();
+
+        // Tiap siklus satu penjualan produk lain: satu hitungan untuk stok masuk yang rusak.
+        for (var cycle = 1; cycle <= 3; cycle++) {
+          final other = await d.move(b, TransactionType.stockOut, 1);
+          await engine.run();
+          expect(await d.trxStatus(other), SyncStatus.synced, reason: 'siklus $cycle');
+          expect(await d.trxStatus(sale), SyncStatus.pending, reason: 'siklus $cycle');
+          expect(await d.trxStatus(mixedSale), SyncStatus.pending, reason: 'siklus $cycle');
+        }
+        expect(await d.trxStatus(restock), SyncStatus.failed);
+
+        await engine.run();
+        expect(await d.trxStatus(sale), SyncStatus.pending);
+        expect(await d.trxStatus(mixedSale), SyncStatus.pending);
+
+        // "Coba lagi" setelah server pulih: semuanya terkirim menurut urutan aslinya.
+        remote.poison.clear();
+        await d.db.syncQueueDao.retryFailed('biz-a');
+        await engine.run();
+        for (final id in [restock, sale, mixedSale]) {
+          expect(await d.trxStatus(id), SyncStatus.synced);
+        }
+        expect(remote.stockOf(a), 8);
+      });
+    });
+
+    test('penjualan yang tercukupi stok server tetap dikirim dan membuktikan stok masuk yang rusak', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final p = await d.newProduct(stock: 100);
+        await d.engine.run();
+        final restock = await d.move(p, TransactionType.stockIn, 10);
+        remote.poison.add(restock);
+        final engine = smallBatchEngine();
+
+        for (var cycle = 1; cycle <= 3; cycle++) {
+          final sale = await d.move(p, TransactionType.stockOut, 1);
+          await engine.run();
+          expect(await d.trxStatus(sale), SyncStatus.synced, reason: 'siklus $cycle');
+        }
+        expect(await d.trxStatus(restock), SyncStatus.failed);
+      });
+    });
+
+    test('STOCK_IN yang belum layak kirim karena produk lain dijawab 500 membuat penjualan tetap PENDING', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final a = await d.newProduct(name: 'A', stock: 0);
+        await d.engine.run();
+        final b = await d.newProduct(name: 'B', stock: 0);
+        remote.poison.add(b);
+        final restock = (await d.transactions.createTransaction(
+          NewTransaction(
+            type: TransactionType.stockIn,
+            items: [
+              NewTransactionItem(productId: a, quantity: 10),
+              NewTransactionItem(productId: b, quantity: 5),
+            ],
+          ),
+        )).id;
+        final sale = await d.move(a, TransactionType.stockOut, 3);
+
+        await d.engine.run();
+
+        expect(await d.trxStatus(restock), SyncStatus.pending);
+        expect(await d.trxStatus(sale), SyncStatus.pending);
+
+        remote.poison.clear();
+        await d.engine.run();
+        expect(await d.trxStatus(sale), SyncStatus.synced);
+        expect(remote.stockOf(a), 7);
+      });
+    });
+
+    test('penolakan stok berupa kalimat dari server juga belum final', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        remote.rejectionReason = 'Stok tidak mencukupi';
+        final p = await d.newProduct(stock: 0);
+        await d.engine.run();
+        final restock = await d.move(p, TransactionType.stockIn, 10);
+        final sale = await d.move(p, TransactionType.stockOut, 3);
+        remote.poison.add(restock);
+
+        await d.engine.run();
+
+        expect(await d.trxStatus(sale), SyncStatus.pending);
+      });
+    });
+
+    test('penolakan tetap final bila tidak ada STOCK_IN lebih dulu yang masih ditunggu', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final other = await d.newProduct(name: 'Lain', stock: 0);
+        final a = await d.newProduct(name: 'A', stock: 10);
+        final b = await d.newProduct(name: 'B', stock: 10);
+        final c = await d.newProduct(name: 'C', stock: 0);
+        final e = await d.newProduct(name: 'E', stock: 10);
+        await d.engine.run();
+        remote
+          ..setStock(a, 1) // terjual dari perangkat lain
+          ..setStock(b, 1)
+          ..setStock(e, 1)
+          ..products.remove(c);
+        final otherRestock = await d.move(other, TransactionType.stockIn, 5);
+        final saleA = await d.move(a, TransactionType.stockOut, 3);
+        final rejectedRestock = await d.move(b, TransactionType.stockIn, 5);
+        await d.db.syncQueueDao.markTransactionFailed('biz-a', rejectedRestock, 'VALIDATION_ERROR');
+        final saleB = await d.move(b, TransactionType.stockOut, 3);
+        final stuckRestockC = await d.move(c, TransactionType.stockIn, 1);
+        final restockC = await d.move(c, TransactionType.stockIn, 5);
+        final restockE = await d.move(e, TransactionType.stockIn, 1);
+        final saleE = await d.move(e, TransactionType.stockOut, 3);
+        remote.poison.addAll([otherRestock, stuckRestockC, restockE]);
+
+        await d.engine.run();
+
+        expect(await d.trxStatus(saleA), SyncStatus.failed, reason: 'stok masuk tertunda itu produk lain');
+        expect(await d.trxStatus(saleB), SyncStatus.failed, reason: 'stok masuknya sudah ditolak permanen');
+        expect(await d.trxStatus(restockC), SyncStatus.failed, reason: 'hanya penjualan yang boleh menunggu');
+        expect(await d.trxStatus(saleE), SyncStatus.pending);
+
+        // Setelah stok masuknya diterima dan stok tetap kurang, penolakannya final.
+        remote.poison.clear();
+        await d.engine.run();
+        expect(await d.trxStatus(saleE), SyncStatus.failed);
+      });
+    });
+
+    test('satu batch transaksi penuh dijawab 500: item berikutnya tetap dicoba dan menjadi bukti', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final p = await d.newProduct(stock: 10);
+        await d.engine.run();
+        final bad = [await d.move(p, TransactionType.stockOut, 1), await d.move(p, TransactionType.stockOut, 1)];
+        final good = await d.move(p, TransactionType.stockOut, 1);
+        remote.poison.addAll(bad);
+
+        await smallBatchEngine(maxConsecutiveServerErrors: 1).run();
+
+        expect(await d.trxStatus(good), SyncStatus.synced);
+        for (final id in bad) {
+          expect(await d.trxStatus(id), SyncStatus.failed);
+        }
+      });
+    });
+
+    test('satu batch produk penuh dijawab 500 tidak menahan produk di belakangnya', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final bad = [await d.newProduct(name: 'Rusak 1'), await d.newProduct(name: 'Rusak 2')];
+        final good = await d.newProduct(name: 'Sehat');
+        remote.poison.addAll(bad);
+
+        await smallBatchEngine(maxConsecutiveServerErrors: 1).run();
+
+        expect(remote.products.keys, [good]);
+        for (final id in bad) {
+          expect((await d.products.watchProduct(id).first)!.syncStatus, SyncStatus.failed);
+        }
+      });
+    });
+
+    test('semua tulisan ditolak: per siklus hanya satu batch dan satu percobaan, semua tetap PENDING', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final p = await d.newProduct(stock: 10);
+        await d.engine.run();
+        final sales = [for (var i = 0; i < 6; i++) await d.move(p, TransactionType.stockOut, 1)];
+        remote
+          ..rejectAll = true
+          ..transactionRequests.clear();
+
+        final outcome = await smallBatchEngine(maxConsecutiveServerErrors: 1).run();
+
+        expect(outcome.retryLater, isTrue);
+        // Batch pertama, dua kiriman satuan, lalu satu percobaan: bukan seluruh antrean.
+        expect(remote.transactionRequests.map((r) => r.length), [2, 1, 1, 1]);
+        for (final id in sales) {
+          expect(await d.trxStatus(id), SyncStatus.pending);
+        }
+      });
+    });
+
+    test('semua tulisan produk ditolak: per siklus hanya satu batch dan satu percobaan', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        for (var i = 0; i < 6; i++) {
+          await d.newProduct(name: 'Produk $i');
+        }
+        remote.rejectAll = true;
+
+        await smallBatchEngine(maxConsecutiveServerErrors: 1).run();
+
+        expect(remote.productRequests.map((r) => r.length), [2, 1, 1, 1]);
+      });
+    });
+
+    test('produk yang dijawab 500 tidak membuat fase transaksi berhenti lebih awal', () {
+      return withFixedClock(() async {
+        await setUpRejecting();
+        final a = await d.newProduct(name: 'A', stock: 0);
+        final c = await d.newProduct(name: 'C', stock: 10);
+        await d.engine.run();
+        final badProduct = await d.newProduct(name: 'Rusak');
+        final restock = await d.move(a, TransactionType.stockIn, 10);
+        await d.move(a, TransactionType.stockOut, 1);
+        final badSale = await d.move(c, TransactionType.stockOut, 1);
+        final good = await d.move(c, TransactionType.stockOut, 1);
+        remote.poison.addAll([badProduct, restock, badSale]);
+
+        await smallBatchEngine().run();
+
+        expect(await d.trxStatus(good), SyncStatus.synced);
       });
     });
   });

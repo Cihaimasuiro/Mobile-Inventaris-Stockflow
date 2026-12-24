@@ -4,11 +4,13 @@ import 'package:dio/dio.dart';
 import 'package:stokflow/core/errors/app_exception.dart';
 import 'package:stokflow/core/network/api_error_mapper.dart';
 
+import 'device_abi_stub.dart' if (dart.library.ffi) 'device_abi_native.dart';
+
 /// Versi aplikasi aktif yang disuntikkan via `--dart-define` oleh pipeline rilis.
-const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.2.0');
+const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.3.0');
 
 /// Build number aktif (`+BUILD` pada `pubspec.yaml`) untuk perbandingan update monotonik.
-const int kAppBuildNumber = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 4);
+const int kAppBuildNumber = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 7);
 
 /// URL statis CDN GitHub Releases (tanpa rate limit 60 req/jam GitHub REST API).
 const String kDefaultUpdateManifestUrl = String.fromEnvironment(
@@ -27,6 +29,8 @@ class AppUpdateInfo {
     required this.notesMarkdown,
     this.androidDownloadUrl,
     this.androidSha256,
+    this.androidArm32DownloadUrl,
+    this.androidArm32Sha256,
     this.iosDownloadUrl,
     this.iosSha256,
   });
@@ -39,10 +43,21 @@ class AppUpdateInfo {
   final String notesMarkdown;
   final String? androidDownloadUrl;
   final String? androidSha256;
+  final String? androidArm32DownloadUrl;
+  final String? androidArm32Sha256;
   final String? iosDownloadUrl;
   final String? iosSha256;
 
   bool isNewerThan(int currentBuild) => buildNumber > currentBuild;
+
+  /// Memilih tautan unduhan sesuai platform & arsitektur CPU perangkat.
+  /// Perangkat Android 32-bit (`armeabi-v7a`) diarahkan ke APK `arm32` (atau halaman rilis
+  /// bila aset `arm32` belum tersedia — tidak pernah diberi APK 64-bit yang gagal dipasang).
+  String preferredDownloadUrl({required bool isIos, required bool isAndroidArm32}) {
+    if (isIos) return iosDownloadUrl ?? releaseUrl;
+    if (isAndroidArm32) return androidArm32DownloadUrl ?? releaseUrl;
+    return androidDownloadUrl ?? releaseUrl;
+  }
 }
 
 class AppUpdateCheckResult {
@@ -59,6 +74,9 @@ abstract interface class AppUpdateChecker {
 
   String get currentVersion;
 
+  /// `true` saat aplikasi berjalan di perangkat Android 32-bit (`armeabi-v7a`).
+  bool get isAndroidArm32;
+
   Future<AppUpdateCheckResult> checkForUpdate();
 }
 
@@ -70,8 +88,10 @@ class HttpAppUpdateChecker implements AppUpdateChecker {
     this.manifestUrl = kDefaultUpdateManifestUrl,
     this.currentVersion = kAppVersion,
     this.currentBuildNumber = kAppBuildNumber,
+    bool? isAndroidArm32,
     Dio? dio,
-  }) : _dio =
+  }) : isAndroidArm32 = isAndroidArm32 ?? detectIsAndroidArm32(),
+       _dio =
            dio ??
            Dio(
              BaseOptions(
@@ -87,6 +107,8 @@ class HttpAppUpdateChecker implements AppUpdateChecker {
   final String currentVersion;
   @override
   final int currentBuildNumber;
+  @override
+  final bool isAndroidArm32;
   final Dio _dio;
 
   @override
@@ -131,6 +153,7 @@ class HttpAppUpdateChecker implements AppUpdateChecker {
     }
 
     final android = map['android'] is Map<String, dynamic> ? map['android'] as Map<String, dynamic> : null;
+    final androidArm32 = android?['arm32'] is Map<String, dynamic> ? android!['arm32'] as Map<String, dynamic> : null;
     final ios = map['ios'] is Map<String, dynamic> ? map['ios'] as Map<String, dynamic> : null;
 
     return AppUpdateInfo(
@@ -142,6 +165,8 @@ class HttpAppUpdateChecker implements AppUpdateChecker {
       notesMarkdown: (_readString(map, 'notes_markdown') ?? '').trim(),
       androidDownloadUrl: _safeHttpsUrl(_readString(android, 'download_url')),
       androidSha256: _readString(android, 'sha256'),
+      androidArm32DownloadUrl: _safeHttpsUrl(_readString(androidArm32, 'download_url')),
+      androidArm32Sha256: _readString(androidArm32, 'sha256'),
       iosDownloadUrl: _safeHttpsUrl(_readString(ios, 'download_url')),
       iosSha256: _readString(ios, 'sha256'),
     );
