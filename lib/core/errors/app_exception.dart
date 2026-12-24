@@ -79,7 +79,11 @@ final class UnauthorizedException extends AppException {
 
 /// Hanya dipakai di dalam layer data (auth/sync). Sync tidak melempar ini ke UI.
 final class NetworkException extends AppException {
-  const NetworkException([super.message = 'Tidak ada koneksi internet.']);
+  const NetworkException([super.message = 'Tidak ada koneksi internet.', this.isServerError = false]);
+
+  /// `true` khusus HTTP 500 (kandidat kegagalan record/payload).
+  /// HTTP 502/503/504/timeout selalu `false` agar diperlakukan sebagai gangguan jaringan sementara.
+  final bool isServerError;
 }
 
 final class UnexpectedException extends AppException {

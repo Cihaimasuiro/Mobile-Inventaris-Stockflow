@@ -299,4 +299,64 @@ void main() {
 
     await expectLater(remote.pull(), throwsA(isA<UnauthorizedException>()));
   });
+
+  test('pushProducts PUT HTTP 500 parsial tidak langsung menandai FAILED (dibiarkan PENDING untuk SyncEngine), dan POST 500 melempar isServerError', () async {
+    final adapter = _RoutingAdapter((options, body) {
+      if (options.method == 'POST' && options.path == '/sync/push') {
+        return (status: 500, body: '{"success":false,"message":"Internal Server Error"}');
+      }
+      if (options.method == 'PUT' && options.path == '/products/p-poison') {
+        return (status: 500, body: '{"success":false}');
+      }
+      if (options.method == 'PUT' && options.path == '/products/p-healthy') {
+        return (status: 200, body: '{"success":true,"data":{"id":"p-healthy"}}');
+      }
+      return (status: 404, body: '{"success":false}');
+    });
+
+    final remote = HttpSyncRemote(_makeDio(adapter));
+    final now = DateTime.utc(2026, 12, 22, 10);
+
+    // POST /sync/push HTTP 500 melempar NetworkException(isServerError: true) agar SyncEngine memverifikasi kesehatan server.
+    await expectLater(
+      remote.pushTransactions([
+        TransactionPush(
+          id: 'tx-1',
+          number: 'TMJ01-2026-000001',
+          type: TransactionType.stockIn,
+          transactionAt: now,
+          items: const [TransactionItemPush(id: 'i1', productId: 'p1', quantity: 1, unitCostSnapshot: 1000)],
+        ),
+      ]),
+      throwsA(isA<NetworkException>().having((e) => e.isServerError, 'isServerError', isTrue)),
+    );
+
+    // PUT /products/:id parsial: p-healthy ok, p-poison dilaporkan sebagai error server (belum penolakan permanen).
+    final prodResults = await remote.pushProducts([
+      ProductPush(
+        id: 'p-poison',
+        name: 'Produk Rusak',
+        unit: 'pcs',
+        costPrice: 1000,
+        sellingPrice: 2000,
+        status: ProductStatus.active,
+        initialStock: null,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      ProductPush(
+        id: 'p-healthy',
+        name: 'Produk Sehat',
+        unit: 'pcs',
+        costPrice: 1000,
+        sellingPrice: 2000,
+        status: ProductStatus.active,
+        initialStock: null,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ]);
+    expect(prodResults.map((r) => (r.id, r.isOk)), [('p-poison', false), ('p-healthy', true)]);
+    expect(prodResults.first.isServerError, isTrue);
+  });
 }

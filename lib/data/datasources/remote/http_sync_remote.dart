@@ -31,30 +31,7 @@ class HttpSyncRemote implements SyncRemote {
     final results = <PushItemResult>[];
 
     if (created.isNotEmpty) {
-      final response = await guardApi(
-        () => _dio.post<Map<String, dynamic>>(
-          '/sync/push',
-          data: {
-            'products': [
-              for (final p in created)
-                {
-                  'id': p.id,
-                  'sku_barcode': ?p.skuBarcode,
-                  'name': p.name,
-                  'unit': p.unit,
-                  'cost_price': p.costPrice,
-                  'selling_price': p.sellingPrice,
-                  'current_stock': p.initialStock,
-                  'status': p.status.wire,
-                  'created_at': p.createdAt.toUtc().toIso8601String(),
-                  'updated_at': p.updatedAt.toUtc().toIso8601String(),
-                },
-            ],
-            'transactions': const <Object>[],
-          },
-        ),
-      );
-      results.addAll(_parsePushResults(response.data, entity: 'product', syncedKey: 'synced_product_ids'));
+      results.addAll(await _pushCreatedProducts(created));
     }
 
     for (final p in updated) {
@@ -79,10 +56,41 @@ class HttpSyncRemote implements SyncRemote {
         results.add(PushItemResult.failed(p.id, e.message));
       } on NotFoundException catch (e) {
         results.add(PushItemResult.failed(p.id, e.message));
+      } on NetworkException catch (e) {
+        if (!e.isServerError) rethrow;
+        // Item ini punya permintaan sendiri: laporkan agar SyncEngine bisa menghitungnya.
+        results.add(PushItemResult.serverError(p.id));
       }
     }
 
     return results;
+  }
+
+  Future<List<PushItemResult>> _pushCreatedProducts(List<ProductPush> created) async {
+    final response = await guardApi(
+      () => _dio.post<Map<String, dynamic>>(
+        '/sync/push',
+        data: {
+          'products': [
+            for (final p in created)
+              {
+                'id': p.id,
+                'sku_barcode': ?p.skuBarcode,
+                'name': p.name,
+                'unit': p.unit,
+                'cost_price': p.costPrice,
+                'selling_price': p.sellingPrice,
+                'current_stock': p.initialStock,
+                'status': p.status.wire,
+                'created_at': p.createdAt.toUtc().toIso8601String(),
+                'updated_at': p.updatedAt.toUtc().toIso8601String(),
+              },
+          ],
+          'transactions': const <Object>[],
+        },
+      ),
+    );
+    return _parsePushResults(response.data, entity: 'product', syncedKey: 'synced_product_ids');
   }
 
   @override
@@ -116,7 +124,6 @@ class HttpSyncRemote implements SyncRemote {
         },
       ),
     );
-
     return _parsePushResults(response.data, entity: 'transaction', syncedKey: 'synced_transaction_ids');
   }
 

@@ -15,6 +15,7 @@ String syncErrorMessage(String? code) {
     'PRODUCT_ARCHIVED' => 'Produk sudah diarsipkan.',
     'BUSINESS_INACTIVE' => 'Layanan toko tidak aktif.',
     'VALIDATION' => 'Data ditolak server karena tidak valid.',
+    'SERVER_ERROR' => 'Terjadi gangguan server pada data ini. Ketuk Coba lagi.',
     null => 'Gagal sinkron.',
     _ => 'Gagal sinkron. Coba lagi nanti.',
   };

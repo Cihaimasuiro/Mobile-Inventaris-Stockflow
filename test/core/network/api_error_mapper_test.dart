@@ -125,10 +125,15 @@ void main() {
       },
     );
 
-    test('408, 429, 5xx, dan tanpa status dianggap masalah jaringan (coba lagi nanti)', () {
-      for (final code in [null, 408, 429, 500, 502, 503]) {
-        expect(mapHttpFailure(statusCode: code), isA<NetworkException>(), reason: '$code');
+    test('408, 429, 5xx, dan tanpa status dianggap masalah jaringan; hanya 500 yang menandai isServerError', () {
+      for (final code in [null, 408, 429, 502, 503, 504]) {
+        final mapped = mapHttpFailure(statusCode: code);
+        expect(mapped, isA<NetworkException>(), reason: '$code');
+        expect((mapped as NetworkException).isServerError, isFalse, reason: '$code bukan kandidat poison pill');
       }
+      final http500 = mapHttpFailure(statusCode: 500);
+      expect(http500, isA<NetworkException>());
+      expect((http500 as NetworkException).isServerError, isTrue);
     });
 
     test('status tak terduga -> UnexpectedException dengan cause teredaksi, body non-Map tidak membuat crash', () {

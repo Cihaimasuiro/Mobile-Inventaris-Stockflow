@@ -3,9 +3,15 @@ import 'dart:async';
 import '../../core/utils/uuid_generator.dart';
 import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
+import '../../domain/entities/category.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/product.dart';
+import '../../domain/entities/product_batch.dart';
+import '../../domain/entities/purchase_order.dart';
+import '../../domain/entities/staff_member.dart';
 import '../../domain/entities/stock_transaction.dart';
+import '../../domain/entities/super_admin_models.dart';
+import '../../domain/entities/supplier.dart';
 
 /// Penyimpan data in-memory bersama untuk semua fake repository (khusus dev dan tes).
 /// Mencerminkan entitas PRD bagian 13. TIDAK dipakai di build produksi.
@@ -21,6 +27,13 @@ class FakeBackend {
   final List<Product> products = [];
   final List<StockTransaction> transactions = [];
   final List<AuditLog> auditLogs = [];
+  final List<StaffMember> staffMembers = [];
+  final List<ProductCategory> categories = [];
+  final List<Supplier> suppliers = [];
+  final List<PurchaseOrder> purchaseOrders = [];
+  final List<ProductBatch> batches = [];
+  final List<PlatformBusiness> platformBusinesses = [];
+  final List<PlatformAccount> platformAccounts = [];
 
   final StreamController<void> _changes = StreamController<void>.broadcast(sync: true);
 

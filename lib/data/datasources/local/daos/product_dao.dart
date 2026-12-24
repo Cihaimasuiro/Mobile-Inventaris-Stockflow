@@ -30,6 +30,8 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
         break;
       case ProductStockFilter.inStock:
         q.where((p) => p.currentStock.isBiggerThanValue(0));
+      case ProductStockFilter.lowStock:
+        q.where((p) => p.minStock.isBiggerThanValue(0) & p.currentStock.isSmallerOrEqual(p.minStock));
       case ProductStockFilter.outOfStock:
         q.where((p) => p.currentStock.equals(0));
     }

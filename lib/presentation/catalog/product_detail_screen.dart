@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'package:stokflow/core/router/app_router.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
 import 'package:stokflow/core/utils/date_formatter.dart';
+import 'package:stokflow/core/utils/thermal_print_generator.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
 import 'package:stokflow/domain/entities/product.dart';
@@ -33,6 +35,7 @@ class ProductDetailScreen extends ConsumerStatefulWidget {
 class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   final _name = TextEditingController();
   final _category = TextEditingController();
+  final _minStock = TextEditingController();
   final _barcode = TextEditingController();
   final _costPrice = TextEditingController();
   final _sellingPrice = TextEditingController();
@@ -55,7 +58,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _category, _barcode, _costPrice, _sellingPrice]) {
+    for (final c in [_name, _category, _minStock, _barcode, _costPrice, _sellingPrice]) {
       c.dispose();
     }
     super.dispose();
@@ -66,6 +69,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     _initialized = true;
     _name.text = product.name;
     _category.text = product.category ?? '';
+    _minStock.text = product.minStock > 0 ? '${product.minStock}' : '';
     _barcode.text = product.skuBarcode ?? '';
     _unit = product.unit;
     _costPrice.text = product.costPrice > 0 ? formatRupiahInput(product.costPrice) : '';
@@ -106,17 +110,23 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     final parsedCost = costText.isEmpty ? 0 : parseRupiahInput(costText);
     final sellText = _sellingPrice.text.trim();
     final parsedSell = parseRupiahInput(sellText);
+    final minStockText = _minStock.text.trim();
+    final parsedMinStock = minStockText.isEmpty ? 0 : parseStockInput(minStockText);
 
     final input = ProductInput(
       name: _name.text,
       unit: _unit,
       sellingPrice: parsedSell ?? 0,
       costPrice: parsedCost ?? 0,
+      minStock: parsedMinStock ?? 0,
       skuBarcode: _barcode.text,
       category: _category.text,
     );
 
     final errors = validateProductInput(input);
+    if (minStockText.isNotEmpty && parsedMinStock == null) {
+      errors['minStock'] = 'Stok minimum harus berupa angka.';
+    }
     if (costText.isNotEmpty && parsedCost == null) {
       errors['costPrice'] = 'Harga modal harus berupa angka.';
     }
@@ -281,11 +291,85 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     }
   }
 
+  Future<void> _printBarcodeLabel(Product product) async {
+    final session = ref.read(sessionProvider).value;
+    if (session == null) return;
+    final copies = await showModalBottomSheet<int>(
+      context: context,
+      useRootNavigator: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            key: const Key('barcode-label-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Cetak Label Barcode (${product.skuBarcode})',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppColors.ink),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Ukuran stiker thermal 50×30mm (nama produk, harga jual, dan barcode).',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final count in [1, 4, 8, 12])
+                    OutlinedButton(
+                      key: Key('barcode-copies-$count'),
+                      onPressed: () => Navigator.of(sheetContext).pop(count),
+                      child: Text('$count Label'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (copies == null || !mounted) return;
+    try {
+      final bytes = await ThermalPrintGenerator.buildBarcodeLabelPdf(
+        product: product,
+        session: session,
+        copies: copies,
+      );
+      final safeCode = (product.skuBarcode ?? product.id).replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      await ref
+          .read(reportSharerProvider)
+          .shareFile(
+            filename: 'label_${safeCode}_${copies}x.pdf',
+            bytes: bytes,
+            mimeType: 'application/pdf',
+            subject: 'Label Barcode ${product.name}',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('$copies label barcode siap dicetak.'), behavior: SnackBarBehavior.floating),
+        );
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(messageOf(e)), behavior: SnackBarBehavior.floating));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final asyncProduct = ref.watch(productDetailProvider(widget.productId));
     final loadedProduct = asyncProduct.value;
     final headerArchived = loadedProduct?.status == ProductStatus.archived;
+    final hasBarcode = loadedProduct != null && (loadedProduct.skuBarcode ?? '').trim().isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -293,6 +377,13 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
         leading: BackButton(onPressed: () => popOrGo(context, AppRoutes.home)),
         title: const Text('Detail Produk'),
         actions: [
+          if (hasBarcode)
+            IconButton(
+              key: const Key('product-print-label'),
+              tooltip: 'Cetak label barcode',
+              onPressed: () => _printBarcodeLabel(loadedProduct),
+              icon: const Icon(Icons.qr_code_2_outlined, size: 21),
+            ),
           if (headerArchived)
             const Padding(
               padding: EdgeInsets.only(right: 16),
@@ -322,7 +413,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           final editable = canManage && !isArchived && !_submitting;
 
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 72),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -507,6 +598,19 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                     onChanged: (_) => _clearFieldError('sellingPrice'),
                     onSubmitted: editable ? (_) => _update() : null,
                   ),
+                const SizedBox(height: 12),
+                ProductTextField(
+                  fieldKey: const Key('product-min-stock'),
+                  label: 'Batas Stok Minimum (Opsional)',
+                  controller: _minStock,
+                  hint: '0 (nonaktif)',
+                  error: _fieldErrors['minStock'],
+                  enabled: editable,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+                  onChanged: (_) => _clearFieldError('minStock'),
+                ),
                 if (canManage) ...[
                   const SizedBox(height: 16),
                   const Divider(height: 1, color: AppColors.line),

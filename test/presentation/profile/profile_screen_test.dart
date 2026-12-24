@@ -21,6 +21,7 @@ import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/otp_models.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
 import 'package:stokflow/domain/repositories/audit_log_repository.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
@@ -93,6 +94,18 @@ class _StubAuthRepository implements AuthRepository {
     return updated;
   }
 
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> resetPasswordWithOtp({required String destination, required String code, required String newPassword}) =>
+      throw UnimplementedError();
+
   void dispose() => unawaited(_controller.close());
 }
 
@@ -134,9 +147,11 @@ class _StubSyncRepository implements SyncRepository {
 }
 
 class _StubUpdateChecker implements AppUpdateChecker {
-  _StubUpdateChecker(this.result);
+  _StubUpdateChecker(this.result, {this.isAndroidArm32 = false});
 
   final AppUpdateCheckResult result;
+  @override
+  final bool isAndroidArm32;
   @override
   String get currentVersion => '0.1.0-beta.2';
   @override
@@ -227,6 +242,18 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const Key('profile-pending-count'))).data, '0 data');
       expect(tester.widget<Text>(find.byKey(const Key('profile-failed-count'))).data, '0 data');
       expect(find.byKey(const Key('profile-retry-failed')), findsNothing);
+    });
+
+    testWidgets('menampilkan Menunggu server saat server menolak semua kiriman', (tester) async {
+      await _pumpProfile(
+        tester,
+        summary: const SyncSummary(initialPullDone: true, pendingCount: 2, serverRejecting: true),
+      );
+
+      expect(
+        find.descendant(of: find.byKey(const Key('profile-sync-state')), matching: find.text('Menunggu server')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('menampilkan waktu sinkron terakhir terformat, jumlah pending, dan jumlah gagal', (tester) async {
@@ -464,6 +491,41 @@ void main() {
       expect(find.byKey(const Key('update-available-dialog')), findsOneWidget);
       expect(find.text('Pembaruan v0.1.0-rc.1 Tersedia'), findsOneWidget);
       expect(find.byKey(const Key('update-copy-link')), findsOneWidget);
+    });
+
+    testWidgets('perangkat Android 32-bit menampilkan tautan APK armeabi-v7a (bukan arm64)', (tester) async {
+      await _pumpProfile(
+        tester,
+        updateChecker: _StubUpdateChecker(
+          const AppUpdateCheckResult.available(
+            AppUpdateInfo(
+              tag: 'v0.3.0',
+              version: '0.3.0',
+              buildNumber: 5,
+              prerelease: false,
+              releaseUrl: 'https://github.com/org/repo/releases/tag/v0.3.0',
+              notesMarkdown: 'Dukungan Android 32-bit.',
+              androidDownloadUrl:
+                  'https://github.com/org/repo/releases/download/v0.3.0/StokFlow-v0.3.0-android-arm64.apk',
+              androidArm32DownloadUrl:
+                  'https://github.com/org/repo/releases/download/v0.3.0/StokFlow-v0.3.0-android-armeabi-v7a.apk',
+            ),
+          ),
+          isAndroidArm32: true,
+        ),
+      );
+
+      final checkBtn = find.byKey(const Key('profile-check-update'));
+      await tester.ensureVisible(checkBtn);
+      await tester.tap(checkBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('update-available-dialog')), findsOneWidget);
+      expect(
+        find.text('https://github.com/org/repo/releases/download/v0.3.0/StokFlow-v0.3.0-android-armeabi-v7a.apk'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('android-arm64.apk'), findsNothing);
     });
 
     testWidgets('menampilkan SnackBar bila sudah versi terbaru', (tester) async {

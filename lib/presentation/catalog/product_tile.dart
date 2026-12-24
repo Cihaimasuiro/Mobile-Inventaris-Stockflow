@@ -24,7 +24,7 @@ class ProductTile extends StatelessWidget {
     final p = product;
     final isArchived = !p.isActive;
     final hasBarcode = p.skuBarcode != null && p.skuBarcode!.isNotEmpty;
-    final metaLine = hasBarcode ? '${p.skuBarcode!} · ${formatRupiah(p.sellingPrice)}' : formatRupiah(p.sellingPrice);
+    final category = p.category?.trim() ?? '';
     final effectiveRadius = borderRadius ?? BorderRadius.circular(kRadius);
 
     final content = InkWell(
@@ -87,37 +87,30 @@ class ProductTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            metaLine,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.muted,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                        if (p.category != null && p.category!.trim().isNotEmpty) ...[
-                          const Text(' · ', style: TextStyle(fontSize: 11.5, color: AppColors.subtle)),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 88),
-                            child: Text(
-                              p.category!.trim(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    // Harga di depan: bila baris tidak muat, yang terpotong barcode atau kategori.
+                    Text.rich(
+                      TextSpan(
+                        text: formatRupiah(p.sellingPrice),
+                        children: [
+                          if (hasBarcode) TextSpan(text: ' · ${p.skuBarcode!}'),
+                          if (category.isNotEmpty)
+                            TextSpan(
+                              text: ' · $category',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.subtle,
                               ),
                             ),
-                          ),
                         ],
-                      ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.muted,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -134,16 +127,26 @@ class ProductTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
-                        color: isArchived ? AppColors.muted : AppColors.primaryText,
+                        color: isArchived
+                            ? AppColors.muted
+                            : p.isLowStock
+                            ? (p.currentStock == 0 ? AppColors.error : AppColors.pendingText)
+                            : AppColors.primaryText,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      p.unit,
+                      p.isLowStock ? '${p.unit} · Min ${p.minStock}' : p.unit,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(
+                        fontSize: p.isLowStock ? 11 : 12,
+                        fontWeight: p.isLowStock ? FontWeight.w600 : FontWeight.w400,
+                        color: p.isLowStock
+                            ? (p.currentStock == 0 ? AppColors.error : AppColors.pendingText)
+                            : AppColors.muted,
+                      ),
                     ),
                   ],
                 ),

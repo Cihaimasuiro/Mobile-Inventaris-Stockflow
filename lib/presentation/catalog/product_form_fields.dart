@@ -1,7 +1,14 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:stokflow/core/di/providers.dart';
 import 'package:stokflow/core/theme/app_colors.dart';
 import 'package:stokflow/core/theme/app_theme.dart';
+import 'package:stokflow/domain/entities/category.dart';
+
+final _savedCategoryOptionsProvider = StreamProvider.autoDispose<List<ProductCategory>>(
+  (ref) => ref.watch(categoryRepositoryProvider).watchCategories(),
+);
 
 /// Daftar satuan standar produk untuk UMKM.
 const List<String> kProductUnits = ['pcs', 'dus', 'kg', 'pack', 'botol', 'box', 'liter', 'unit'];
@@ -399,8 +406,8 @@ class ProductUnitDropdown extends StatelessWidget {
   }
 }
 
-/// Input kategori produk (opsional) ringkas satu baris + tombol Pilih saran kategori UMKM.
-class ProductCategoryField extends StatelessWidget {
+/// Input kategori produk (opsional) ringkas satu baris + tombol Pilih kategori toko & saran UMKM.
+class ProductCategoryField extends ConsumerWidget {
   const ProductCategoryField({
     required this.label,
     required this.controller,
@@ -416,7 +423,24 @@ class ProductCategoryField extends StatelessWidget {
   final String? error;
   final bool enabled;
 
-  Future<void> _openPresets(BuildContext context) async {
+  List<String> _mergeOptions(List<ProductCategory> saved) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final cat in saved) {
+      final clean = cat.name.trim();
+      if (clean.isNotEmpty && seen.add(clean.toLowerCase())) {
+        result.add(clean);
+      }
+    }
+    for (final preset in kProductCategories) {
+      if (seen.add(preset.toLowerCase())) {
+        result.add(preset);
+      }
+    }
+    return result;
+  }
+
+  Future<void> _openPresets(BuildContext context, List<String> options) async {
     final current = controller.text.trim().toLowerCase();
     final chosen = await showModalBottomSheet<String>(
       context: context,
@@ -446,7 +470,7 @@ class ProductCategoryField extends StatelessWidget {
                       trailing: current.isEmpty ? const Icon(Icons.check, size: 18, color: AppColors.primary) : null,
                       onTap: () => Navigator.of(sheetContext).pop(''),
                     ),
-                    for (final preset in kProductCategories)
+                    for (final preset in options)
                       ListTile(
                         key: Key('product-category-preset-${preset.toLowerCase().replaceAll(' ', '-')}'),
                         dense: true,
@@ -478,7 +502,10 @@ class ProductCategoryField extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final savedCategories = ref.watch(_savedCategoryOptionsProvider).value ?? const <ProductCategory>[];
+    final options = _mergeOptions(savedCategories);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -501,7 +528,7 @@ class ProductCategoryField extends StatelessWidget {
                 ? IconButton(
                     key: const Key('product-category-pick'),
                     tooltip: 'Pilih kategori',
-                    onPressed: () => _openPresets(context),
+                    onPressed: () => _openPresets(context, options),
                     icon: const Icon(Icons.keyboard_arrow_down, color: AppColors.inkSoft, size: 20),
                   )
                 : null,

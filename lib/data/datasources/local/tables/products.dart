@@ -16,6 +16,7 @@ class Products extends Table {
   TextColumn get skuBarcode => text().nullable()();
   TextColumn get name => text()();
   TextColumn get category => text().nullable()();
+  TextColumn get categoryId => text().nullable()();
   TextColumn get unit => text()();
   // ignore: recursive_getters
   IntColumn get costPrice => integer().withDefault(const Constant(0)).check(costPrice.isBiggerOrEqualValue(0))();
@@ -23,6 +24,8 @@ class Products extends Table {
   IntColumn get sellingPrice => integer().withDefault(const Constant(0)).check(sellingPrice.isBiggerOrEqualValue(0))();
   // ignore: recursive_getters
   IntColumn get currentStock => integer().withDefault(const Constant(0)).check(currentStock.isBiggerOrEqualValue(0))();
+  // ignore: recursive_getters
+  IntColumn get minStock => integer().withDefault(const Constant(0)).check(minStock.isBiggerOrEqualValue(0))();
   TextColumn get status => text().map(const ProductStatusConverter())();
   TextColumn get syncStatus => text().map(const SyncStatusConverter())();
   TextColumn get syncErrorCode => text().nullable()();

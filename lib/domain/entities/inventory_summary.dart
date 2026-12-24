@@ -31,6 +31,7 @@ class InventorySummary {
     required this.totalSellingValue,
     required this.productsMissingCostCount,
     required this.categories,
+    this.lowStockSkuCount = 0,
   });
 
   static const String uncategorizedLabel = 'Tanpa Kategori';
@@ -38,6 +39,7 @@ class InventorySummary {
   final int activeSkuCount;
   final int archivedSkuCount;
   final int inStockSkuCount;
+  final int lowStockSkuCount;
   final int outOfStockSkuCount;
   final int totalUnits;
   final int totalCostValue;
@@ -53,6 +55,7 @@ class InventorySummary {
     var activeSkuCount = 0;
     var archivedSkuCount = 0;
     var inStockSkuCount = 0;
+    var lowStockSkuCount = 0;
     var outOfStockSkuCount = 0;
     var totalUnits = 0;
     var totalCostValue = 0;
@@ -72,6 +75,9 @@ class InventorySummary {
         inStockSkuCount++;
       } else {
         outOfStockSkuCount++;
+      }
+      if (p.isLowStock) {
+        lowStockSkuCount++;
       }
 
       final costVal = p.currentStock * p.costPrice;
@@ -115,6 +121,7 @@ class InventorySummary {
       activeSkuCount: activeSkuCount,
       archivedSkuCount: archivedSkuCount,
       inStockSkuCount: inStockSkuCount,
+      lowStockSkuCount: lowStockSkuCount,
       outOfStockSkuCount: outOfStockSkuCount,
       totalUnits: totalUnits,
       totalCostValue: totalCostValue,

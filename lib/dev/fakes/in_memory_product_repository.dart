@@ -3,6 +3,7 @@ import 'package:clock/clock.dart';
 import '../../core/errors/app_exception.dart';
 import '../../domain/entities/audit_log.dart';
 import '../../domain/entities/auth_session.dart';
+import '../../domain/entities/category.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/inputs.dart';
 import '../../domain/entities/product.dart';
@@ -80,6 +81,20 @@ class InMemoryProductRepository implements ProductRepository {
     );
   }
 
+  String? _ensureCategoryId(String? categoryName, DateTime now) {
+    if (categoryName == null || categoryName.isEmpty) return null;
+    for (final c in _backend.categories) {
+      if (c.businessId == _businessId && c.name.toLowerCase() == categoryName.toLowerCase()) {
+        return c.id;
+      }
+    }
+    final id = _backend.ids.newId();
+    _backend.categories.add(
+      ProductCategory(id: id, businessId: _businessId, name: categoryName, createdAt: now, updatedAt: now),
+    );
+    return id;
+  }
+
   @override
   Future<Product> create(ProductInput input, {int initialStock = 0}) async {
     _requireManagePermission();
@@ -91,6 +106,7 @@ class InMemoryProductRepository implements ProductRepository {
     _ensureBarcodeFree(barcode);
 
     final now = clock.now().toUtc();
+    final categoryId = _ensureCategoryId(category, now);
     final trimmedName = input.name.trim();
     final trimmedUnit = input.unit.trim();
     final product = Product(
@@ -99,10 +115,12 @@ class InMemoryProductRepository implements ProductRepository {
       skuBarcode: barcode,
       name: trimmedName,
       category: category,
+      categoryId: categoryId,
       unit: trimmedUnit,
       costPrice: input.costPrice,
       sellingPrice: input.sellingPrice,
       currentStock: initialStock,
+      minStock: input.minStock,
       status: ProductStatus.active,
       syncStatus: SyncStatus.pending,
       createdAt: now,
@@ -133,13 +151,16 @@ class InMemoryProductRepository implements ProductRepository {
     _ensureBarcodeFree(barcode, exceptId: id);
 
     final now = clock.now().toUtc();
+    final categoryId = _ensureCategoryId(category, now);
     final trimmedName = input.name.trim();
     final updated = existing.copyWith(
       name: trimmedName,
       category: category,
+      categoryId: categoryId,
       unit: input.unit.trim(),
       costPrice: input.costPrice,
       sellingPrice: input.sellingPrice,
+      minStock: input.minStock,
       skuBarcode: barcode,
       syncStatus: SyncStatus.pending,
       syncErrorCode: null,
@@ -227,6 +248,8 @@ class InMemoryProductRepository implements ProductRepository {
           break;
         case ProductStockFilter.inStock:
           if (p.currentStock <= 0) return false;
+        case ProductStockFilter.lowStock:
+          if (!p.isLowStock) return false;
         case ProductStockFilter.outOfStock:
           if (p.currentStock != 0) return false;
       }

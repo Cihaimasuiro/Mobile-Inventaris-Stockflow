@@ -52,6 +52,10 @@ class DriftSyncRepository implements SyncRepository {
   bool _needsRerun = false;
   bool _isSyncing = false;
   bool _isOffline = false;
+  bool _awaitingServer = false; // siklus terakhir berakhir `retryLater`
+  bool _hasNewWork = false; // PENDING bertambah sejak siklus terakhir dimulai
+  bool _bypassUsed = false; // backoff sudah ditembus dalam rangkaian `retryLater` ini
+  int? _pending; // jumlah PENDING pada emisi terakhir
   SyncIssue? _issue;
   int _failures = 0;
   DateTime? _nextAllowedAt;
@@ -64,6 +68,9 @@ class DriftSyncRepository implements SyncRepository {
     _subscriptions.add(
       _db.syncDao.watchUnsynced(_businessId).listen((UnsyncedCount counts) {
         if (_disposed) return;
+        final previous = _pending;
+        _pending = counts.pending;
+        if (previous != null && counts.pending > previous) _hasNewWork = true;
         if (counts.pending > 0) {
           _debounceTimer?.cancel();
           _debounceTimer = Timer(debounce, () => _scheduled(requestRerun: true));
@@ -118,6 +125,7 @@ class DriftSyncRepository implements SyncRepository {
           failedCount: c.failed,
           isSyncing: _isSyncing,
           isOffline: _isOffline,
+          serverRejecting: _awaitingServer,
           initialPullDone: state?.lastPullServerTime != null,
           lastSyncedAt: state?.lastSyncOkAt?.toUtc(),
           issue: _issue,
@@ -179,7 +187,12 @@ class DriftSyncRepository implements SyncRepository {
   void _scheduled({bool requestRerun = false}) {
     if (_disposed || _issue != null) return; // butuh tindakan pengguna; repository dibuat ulang setelah login
     final next = _nextAllowedAt;
-    if (next != null && clock.now().isBefore(next)) return;
+    if (next != null && clock.now().isBefore(next)) {
+      // Data baru boleh sekali menembus backoff akibat record yang ditolak server. Jika percobaan
+      // itu pun tidak diterima, servernya yang bermasalah: backoff dipatuhi.
+      if (!_awaitingServer || !_hasNewWork || _bypassUsed) return;
+      _bypassUsed = true;
+    }
     if (_running != null) {
       if (requestRerun) _needsRerun = true;
       return;
@@ -201,13 +214,16 @@ class DriftSyncRepository implements SyncRepository {
   Future<void> _runOnce() async {
     if (_disposed) return;
     _isSyncing = true;
+    _hasNewWork = false;
     _emitFlagChange();
     try {
       final outcome = await _engine.run();
       if (_disposed) return;
       _issue = outcome.issue;
       _isOffline = outcome.offline;
-      if (outcome.offline) {
+      _awaitingServer = outcome.retryLater;
+      if (!outcome.retryLater) _bypassUsed = false;
+      if (outcome.offline || outcome.retryLater) {
         _scheduleBackoff();
       } else {
         _failures = 0;
@@ -218,6 +234,7 @@ class DriftSyncRepository implements SyncRepository {
       // Kesalahan tak terduga (bug/data aneh): jangan menjatuhkan app, catat tipe error saja
       // (tanpa objek mentah seperti DioException yang bisa membawa header Authorization).
       developer.log('Sinkronisasi gagal tak terduga (${error.runtimeType})', stackTrace: stack, name: 'stokflow.sync');
+      _awaitingServer = false;
       _scheduleBackoff();
     } finally {
       _isSyncing = false;

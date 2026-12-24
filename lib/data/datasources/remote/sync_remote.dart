@@ -5,7 +5,8 @@ import 'package:stokflow/domain/entities/enums.dart';
 ///
 /// Semua method boleh melempar: [UnauthorizedException] (401), [BusinessInactiveException] (403),
 /// [NetworkException] (tidak ada koneksi, timeout, 5xx, 429). Penolakan per item dilaporkan
-/// lewat [PushItemResult], bukan exception.
+/// lewat [PushItemResult], bukan exception. HTTP 500 untuk item yang punya permintaan tersendiri
+/// boleh dilaporkan sebagai [PushItemResult.serverError].
 abstract interface class SyncRemote {
   Future<List<PushItemResult>> pushProducts(List<ProductPush> products);
 
@@ -79,9 +80,13 @@ class TransactionPush {
 
 /// Hasil per item. `id` yang sudah pernah diterima server HARUS dilaporkan ok (idempoten).
 class PushItemResult {
-  const PushItemResult.ok(this.id, {this.serverNumber}) : errorCode = null;
+  const PushItemResult.ok(this.id, {this.serverNumber}) : errorCode = null, isServerError = false;
 
-  const PushItemResult.failed(this.id, String this.errorCode) : serverNumber = null;
+  const PushItemResult.failed(this.id, String this.errorCode) : serverNumber = null, isServerError = false;
+
+  /// Server membalas HTTP 500 untuk item ini. Bukan penolakan permanen: item tetap PENDING
+  /// sampai `SyncEngine` memutuskan bahwa memang item ini yang bermasalah.
+  const PushItemResult.serverError(this.id) : errorCode = 'SERVER_ERROR', serverNumber = null, isServerError = true;
 
   final String id;
 
@@ -90,6 +95,8 @@ class PushItemResult {
 
   /// Kode error server (mis. `INSUFFICIENT_STOCK`); `null` = diterima.
   final String? errorCode;
+
+  final bool isServerError;
 
   bool get isOk => errorCode == null;
 }

@@ -7,7 +7,9 @@ import 'package:stokflow/dev/fakes/fake_backend.dart';
 import 'package:stokflow/dev/fakes/in_memory_auth_repository.dart';
 import 'package:stokflow/dev/fakes/in_memory_sync_repository.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
+import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/otp_models.dart';
 import 'package:stokflow/domain/entities/sync_summary.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/domain/repositories/sync_repository.dart';
@@ -50,6 +52,18 @@ class _FailingAuthRepository implements AuthRepository {
 
   @override
   Future<AuthSession> updateProfile(UpdateProfileInput input) => throw UnimplementedError();
+
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> resetPasswordWithOtp({required String destination, required String code, required String newPassword}) =>
+      throw UnimplementedError();
 }
 
 class _FailingSyncRepository implements SyncRepository {

@@ -29,6 +29,7 @@ Map<String, String> validateProductInput(ProductInput input, {int initialStock =
   if (input.unit.trim().isEmpty) errors['unit'] = 'Satuan wajib diisi.';
   if (input.sellingPrice < 0) errors['sellingPrice'] = 'Harga jual tidak boleh negatif.';
   if (input.costPrice < 0) errors['costPrice'] = 'Harga modal tidak boleh negatif.';
+  if (input.minStock < 0) errors['minStock'] = 'Batas stok minimum tidak boleh negatif.';
   if (initialStock < 0) errors['initialStock'] = 'Stok awal tidak boleh negatif.';
   final barcode = normalizeBarcode(input.skuBarcode);
   if (barcode != null && barcode.length > kMaxBarcodeLength) {

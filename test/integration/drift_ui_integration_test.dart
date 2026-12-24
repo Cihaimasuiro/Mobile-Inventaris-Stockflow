@@ -15,6 +15,7 @@ import 'package:stokflow/data/repositories/sync_engine.dart';
 import 'package:stokflow/domain/entities/auth_session.dart';
 import 'package:stokflow/domain/entities/enums.dart';
 import 'package:stokflow/domain/entities/inputs.dart';
+import 'package:stokflow/domain/entities/otp_models.dart';
 import 'package:stokflow/domain/repositories/auth_repository.dart';
 import 'package:stokflow/presentation/catalog/add_product_screen.dart';
 import 'package:stokflow/presentation/catalog/home_screen.dart';
@@ -72,6 +73,20 @@ class _StaticAuthRepository implements AuthRepository {
 
   @override
   Future<AuthSession> updateProfile(UpdateProfileInput input) async => _session;
+
+  @override
+  Future<OtpSendResult> sendOtp({required String destination, required OtpPurpose purpose}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthSession> verifyRegistrationOtp({required String destination, required String code}) async => _session;
+
+  @override
+  Future<void> resetPasswordWithOtp({
+    required String destination,
+    required String code,
+    required String newPassword,
+  }) async {}
 }
 
 class _DriftUiHarness {
@@ -283,7 +298,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('sync-status-line')), findsNothing);
-      expect(find.text('Synced'), findsOneWidget);
+      expect(find.text('Tersinkron'), findsOneWidget);
       expect(find.text('12'), findsOneWidget);
       expect(h.server.stockOf(created.id), 12);
       expect(h.server.transactions.length, 2);
